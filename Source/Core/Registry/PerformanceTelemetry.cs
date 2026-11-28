@@ -333,7 +333,32 @@ namespace OverHaulers
 
         #endregion
 
-        #region 6. [DIAG-01-D] REPORT GENERATION & DISPATCH
+        #region 6. [DIAG-01-D] REPORT GENERATION & LIFECYCLE RESET
+
+        /// <summary>
+        /// Resets all main-thread and atomic off-thread interval telemetry counters without dispatching a report.
+        /// Invoked at game session boundaries so counters from a previous save never bleed into a new session.
+        /// </summary>
+        public static void ResetCounters()
+        {
+            cacheHits = 0;
+            cacheMisses = 0;
+            invalidations = 0;
+            culledInvalidations = 0;
+            evictions = 0;
+            totalWriteProbes = 0;
+            totalWrites = 0;
+            maxWriteProbe = 0;
+            probeDisplacements = 0;
+            presentationHits = 0;
+            presentationMisses = 0;
+            presentationRecycles = 0;
+
+            Interlocked.Exchange(ref backgroundHits, 0);
+            Interlocked.Exchange(ref backgroundMisses, 0);
+            Interlocked.Exchange(ref readerRetries, 0);
+            Interlocked.Exchange(ref readerTimeouts, 0);
+        }
 
         /// <summary>
         /// Flushes current counters, compiles performance hit ratios and probe statistics, and dispatches the localized report.

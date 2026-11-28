@@ -7,8 +7,6 @@ using Verse;
 
 namespace OverHaulers
 {
-    #region 1. [INT-02] STAT PRESENTATION ORCHESTRATOR & CIL SCANNER
-
     /// <summary>
     /// Contains metadata about a patch discovered by the CIL bytecode scanner, including its owner, target stat, and candidate stats.
     /// </summary>
@@ -52,7 +50,7 @@ namespace OverHaulers
     }
 
     /// <summary>
-    /// Orchestrates stat card presentation, deduplication, and external mod adoption.
+    /// [INT-02] Orchestrates stat card presentation, deduplication, and external mod adoption.
     /// Manages InfoCard deduplication, declarative XML profiles, and dynamic CIL patch discovery.
     /// Numerical capacity delivery is decoupled and universally handled by HarmonySetup.CapacityBridge.
     /// </summary>
@@ -89,6 +87,9 @@ namespace OverHaulers
 
         /// <summary>Capacity factors stripped from the adopted stat, kept so they can be restored on detach.</summary>
         private static List<PawnCapacityFactor> cachedRemovedCapacityFactors;
+
+        /// <summary>Original <c>showOnPawns</c> flag of the adopted foreign stat, restored on detach.</summary>
+        private static bool? cachedForeignStatOriginalShowOnPawns;
 
         /// <summary>Active XML profile definition bound during foreign stat adoption, if any.</summary>
         private static MassCapacityStatProfileDef activeProfileDef;
@@ -252,6 +253,7 @@ namespace OverHaulers
                     nativeStat.showOnPawns = false;
                 }
 
+                ActiveMassCapacityStat.showOnPawns = true;
                 AttachStatPart(ActiveMassCapacityStat);
 
                 if (IsAuthoritativeTakeoverActive)
@@ -384,13 +386,17 @@ namespace OverHaulers
             string localizedSuffix,
             MassCapacityStatProfileDef profile = null)
         {
-            if (foreignStat == null)
+            StatDef nativeStatDef = OverHaulersStatDefOf.OverHaulers_CaravanMassCapacity;
+            if (foreignStat == null || foreignStat == nativeStatDef)
             {
                 BindNativePresentation(localizedSuffix);
                 return;
             }
 
             CleanupAdoptedForeignStat();
+
+            cachedForeignStatOriginalShowOnPawns = foreignStat.showOnPawns;
+            foreignStat.showOnPawns = true;
 
             ActiveProfileHostLabelShort = (profile != null && !string.IsNullOrEmpty(profile.hostLabelShort))
                 ? profile.hostLabelShort
@@ -515,6 +521,12 @@ namespace OverHaulers
                 if (ActiveMassCapacityStat.parts != null)
                 {
                     ActiveMassCapacityStat.parts.RemoveAll(p => p is MassCapacityStatPart);
+                }
+
+                if (cachedForeignStatOriginalShowOnPawns.HasValue)
+                {
+                    ActiveMassCapacityStat.showOnPawns = cachedForeignStatOriginalShowOnPawns.Value;
+                    cachedForeignStatOriginalShowOnPawns = null;
                 }
 
                 // Restore any surgically neutralized capacityFactors
@@ -919,7 +931,15 @@ namespace OverHaulers
         /// <param name="candidates">The list of candidate StatDef instances to potentially add to.</param>
         private static void AddCandidateIfValid(StatDef stat, List<StatDef> candidates)
         {
-            if (stat == null || candidates == null || stat == StatDefOf.CarryingCapacity || stat == StatDefOf.Mass || candidates.Contains(stat)) return;
+            if (stat == null ||
+                candidates == null ||
+                stat == StatDefOf.CarryingCapacity ||
+                stat == StatDefOf.Mass ||
+                stat == OverHaulersStatDefOf.OverHaulers_CaravanMassCapacity ||
+                candidates.Contains(stat))
+            {
+                return;
+            }
             if (IsLikelyMassCapacityStat(stat)) candidates.Add(stat);
         }
 
@@ -1146,6 +1166,4 @@ namespace OverHaulers
 
         #endregion
     }
-
-    #endregion
 }

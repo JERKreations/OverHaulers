@@ -19,6 +19,7 @@ namespace OverHaulers
 
             LifecycleHooks.FramePumped += PumpRunners;
             LifecycleHooks.RuntimeResetting += CancelRunners;
+            LifecycleHooks.SessionTransitioning += ResetSessionTooling;
         }
 
         /// <summary>
@@ -45,6 +46,16 @@ namespace OverHaulers
         {
             BenchmarkRunner.Cancel();
             SelfCheckRunner.Cancel();
+        }
+
+        /// <summary>
+        /// Releases session-bound Test Bench pawn references and planner UI state across game session transitions.
+        /// </summary>
+        private static void ResetSessionTooling()
+        {
+            TestBench.ClearSessionState();
+            Dialog_TestSubjectPicker.ClearSessionColonyState();
+            ToolingDialog.ResetPlannerViewState();
         }
     }
 }

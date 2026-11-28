@@ -19,6 +19,9 @@ namespace OverHaulers
         /// <summary>Raised when the runtime is about to be reset: settings written, runtime recompiled, a session begun or torn down.</summary>
         public static event Action RuntimeResetting;
 
+        /// <summary>Raised strictly when entering or leaving a game session (new game, save load, or return to main menu), excluding settings writes and runtime recompiles.</summary>
+        public static event Action SessionTransitioning;
+
         #endregion
 
         #region 2. DISPATCH
@@ -28,6 +31,9 @@ namespace OverHaulers
 
         /// <summary>Notifies subscribers that the runtime is resetting and in-flight work should be aborted.</summary>
         internal static void RaiseRuntimeResetting() => RuntimeResetting?.Invoke();
+
+        /// <summary>Notifies subscribers that the active game session is transitioning (starting, loading, or exiting to main menu).</summary>
+        internal static void RaiseSessionTransitioning() => SessionTransitioning?.Invoke();
 
         #endregion
     }

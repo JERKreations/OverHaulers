@@ -1635,12 +1635,22 @@ namespace OverHaulers
             rightY += 30f;
 
             // 3. InfoCard Breakdown Preview Box
-            string printableExplanation = liveExplanation
-                .Replace(InfoCardOverlay.TagSentinel, "")
-                .Replace(InfoCardOverlay.TagProsthetic, "   ")
-                .Replace(InfoCardOverlay.TagAthletic, "   ")
-                .Replace(InfoCardOverlay.TagInjury, "   ");
-            float previewBoxHeight = Math.Max(leftColumnHeight - (rightY - columnStartY), Text.CalcHeight(printableExplanation, rightWidth - SettingsViewUtilities.PanelPadding * 2f) + 20f);
+            string printableExplanation = TestBench.GetCachedPrintableExplanation(settings);
+            float measuredHeight;
+            GameFont prevPreviewFont = Text.Font;
+            bool prevWordWrap = Text.WordWrap;
+            try
+            {
+                Text.Font = GameFont.Small;
+                Text.WordWrap = true;
+                measuredHeight = Text.CalcHeight(printableExplanation, rightWidth - SettingsViewUtilities.PanelPadding * 2f);
+            }
+            finally
+            {
+                Text.Font = prevPreviewFont;
+                Text.WordWrap = prevWordWrap;
+            }
+            float previewBoxHeight = Math.Max(leftColumnHeight - (rightY - columnStartY), measuredHeight + 20f);
 
             Rect previewBoxRect = new Rect(inner.x + rightX, rightY, rightWidth, previewBoxHeight);
             Widgets.DrawMenuSection(previewBoxRect);

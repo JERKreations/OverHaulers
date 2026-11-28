@@ -42,6 +42,8 @@ namespace OverHaulers
         private static bool isDirty = true;
         private static int cachedTranslationEpoch = -1;
         private static string cachedExplanation = string.Empty;
+        private static string cachedPrintableExplanation = string.Empty;
+        private static float cachedPrintableIconScale = -1f;
         private static float cachedSpeciesBaseline = 0.0f;
         private static readonly MassCapacityModel cachedModel = new MassCapacityModel();
 
@@ -173,6 +175,48 @@ namespace OverHaulers
         }
 
         /// <summary>
+        /// Releases active Test Bench subject, sandbox harness, and cached preview state across game session transitions
+        /// without eagerly initializing lazy Test Bench catalogs when the workspace has not been opened.
+        /// </summary>
+        public static void ClearSessionState()
+        {
+            if (!isInitialized && activeHarness == null && activeSubject == null)
+            {
+                return;
+            }
+
+            if (activeHarness != null)
+            {
+                activeHarness.Dispose();
+                activeHarness = null;
+            }
+
+            activeSubject = null;
+            if (activeGroupingDimension == GroupingDimension.Colony)
+            {
+                activeGroupingDimension = GroupingDimension.Mod;
+            }
+
+            cachedModel.ResetPool();
+            cachedModel.EvaluatedParts.Clear();
+            cachedModel.ClearAilments();
+            cachedModel.Offset = 0f;
+            cachedModel.FinalCapacity = 0f;
+            cachedModel.TotalMultiplier = 1f;
+
+            cachedExplanation = string.Empty;
+            cachedPrintableExplanation = string.Empty;
+            cachedPrintableIconScale = -1f;
+            cachedSpeciesBaseline = 0.0f;
+            cachedTranslationEpoch = -1;
+            lastCalculatedFinalMass = 0.0f;
+            lastCalculatedDelta = 0.0f;
+            ImmediateDeathRisk = null;
+            isDirty = true;
+            isInitialized = false;
+        }
+
+        /// <summary>
         /// [TEST-02] Triggers a full live re-compilation of all engine registries and refreshes the local Test Bench session.
         /// Hot-reloads Core and Integration systems via <see cref="OverHaulersLifecycle.ReinitializeRuntime"/>,
         /// then rebuilds the medical catalog, local test subjects and sandbox pawn for rapid developer turnaround.
@@ -297,17 +341,31 @@ namespace OverHaulers
         }
 
         /// <summary>
+        /// Returns the cached explanation stripped of inline overlay sentinel/icon tokens at the active icon scale
+        /// for zero-allocation IMGUI layout height measurement.
+        /// </summary>
+        public static string GetCachedPrintableExplanation(Settings settings)
+        {
+            EnsureModelFresh(settings);
+            return cachedPrintableExplanation;
+        }
+
+        /// <summary>
         /// Ensures that the cached MassCapacityModel and explanation are up-to-date for the given settings.
         /// </summary>
         /// <param name="settings">The current Test Bench settings used for model validation and potential recalculation.</param>
         private static void EnsureModelFresh(Settings settings)
         {
             int epoch = SettingsViewUtilities.TranslationEpoch;
+            float iconScale = settings != null ? settings.iconScalePercent : PresentationDefaults.IconScalePercent;
+
             if (isDirty || epoch != cachedTranslationEpoch)
             {
                 using (HeadlessPawnShell.EnterSafetyFallbackScope())
                 {
                     cachedExplanation = GenerateTestExplanation(settings, out cachedSpeciesBaseline);
+                    cachedPrintableExplanation = BuildPrintableExplanation(cachedExplanation, iconScale);
+                    cachedPrintableIconScale = iconScale;
                     cachedTranslationEpoch = epoch;
                     ImmediateDeathRisk = null;
                     if (Harness.SandboxPawn?.health != null)
@@ -324,6 +382,25 @@ namespace OverHaulers
                     isDirty = false;
                 }
             }
+            else if (Math.Abs(iconScale - cachedPrintableIconScale) > 0.001f)
+            {
+                cachedPrintableExplanation = BuildPrintableExplanation(cachedExplanation, iconScale);
+                cachedPrintableIconScale = iconScale;
+            }
+        }
+
+        /// <summary>
+        /// Strips sentinel and icon marker tokens from <paramref name="explanation"/> using the active icon spacing width.
+        /// </summary>
+        private static string BuildPrintableExplanation(string explanation, float iconScalePercent)
+        {
+            if (string.IsNullOrEmpty(explanation)) return string.Empty;
+            string tagReplacement = InfoCardOverlay.GetTagReplacement(iconScalePercent);
+            return explanation
+                .Replace(InfoCardOverlay.TagSentinel, string.Empty)
+                .Replace(InfoCardOverlay.TagProsthetic, tagReplacement)
+                .Replace(InfoCardOverlay.TagAthletic, tagReplacement)
+                .Replace(InfoCardOverlay.TagInjury, tagReplacement);
         }
 
         /// <summary>

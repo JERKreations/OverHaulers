@@ -219,8 +219,8 @@ namespace OverHaulers
             Abort();
             ClearResults();
 
-            // Start with dynamic scaling enabled from default 512 capacity
-            table = new SnapshotTable(SnapshotTable.DefaultCapacity, forwardTelemetry: false, enableDynamicScaling: true);
+            // Start from default 512 capacity with dynamic scaling active
+            table = new SnapshotTable(SnapshotTable.DefaultCapacity, forwardTelemetry: false);
 
             baselineHitIds = new int[BaselinePawnCount];
             baselineMissIds = new int[BaselinePawnCount];

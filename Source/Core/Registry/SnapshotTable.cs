@@ -94,7 +94,6 @@ namespace OverHaulers
         #region 2. INSTANCE FIELDS & BACKING STATE
 
         private readonly int minConfiguredCapacity;
-        private readonly bool dynamicScalingEnabled;
         private readonly bool forwardTelemetry;
 
         // Atomic compound array buffer resident in L1/L2 CPU cache (reassigned atomically via Volatile.Write during resize)
@@ -157,9 +156,8 @@ namespace OverHaulers
         /// </summary>
         /// <param name="capacity">Initial slot count; must be a power of two, at least twice <see cref="MaxProbeSteps"/>, and no greater than <see cref="MaxCapacity"/>.</param>
         /// <param name="forwardTelemetry">When true, hit/miss/retry/probe events are reported to <see cref="PerformanceTelemetry"/>.</param>
-        /// <param name="enableDynamicScaling">When true, the table dynamically scales between minimum capacity and <see cref="MaxCapacity"/>.</param>
         /// <param name="minimumCapacity">Smallest capacity available to contraction and reset; defaults to <see cref="MinCapacity"/>.</param>
-        public SnapshotTable(int capacity = DefaultCapacity, bool forwardTelemetry = false, bool enableDynamicScaling = true, int minimumCapacity = MinCapacity)
+        public SnapshotTable(int capacity = DefaultCapacity, bool forwardTelemetry = false, int minimumCapacity = MinCapacity)
         {
             if (capacity < MaxProbeSteps * 2 || (capacity & (capacity - 1)) != 0)
             {
@@ -176,7 +174,6 @@ namespace OverHaulers
 
             this.minConfiguredCapacity = minimumCapacity;
             this.forwardTelemetry = forwardTelemetry;
-            this.dynamicScalingEnabled = enableDynamicScaling;
             this.activeBuffer = new TableBuffer(capacity);
         }
 
@@ -194,7 +191,7 @@ namespace OverHaulers
                 int clearedEntries = occupiedSlots;
                 TableBuffer current = Volatile.Read(ref this.activeBuffer);
 
-                if (dynamicScalingEnabled && current.Capacity > minConfiguredCapacity)
+                if (current.Capacity > minConfiguredCapacity)
                 {
                     Volatile.Write(ref this.activeBuffer, new TableBuffer(minConfiguredCapacity));
                 }
@@ -250,7 +247,7 @@ namespace OverHaulers
             {
                 TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
 
-                if (dynamicScalingEnabled && !expansionBlocked && buffer.Capacity < MaxCapacity
+                if (!expansionBlocked && buffer.Capacity < MaxCapacity
                     && (occupiedSlots + 1) >= (int)(buffer.Capacity * HighWatermarkRatio))
                 {
                     ResizeInternal(buffer.Capacity << 1);
@@ -388,7 +385,7 @@ namespace OverHaulers
 
                 TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
 
-                if (evicted && dynamicScalingEnabled && buffer.Capacity > minConfiguredCapacity
+                if (evicted && buffer.Capacity > minConfiguredCapacity
                     && occupiedSlots <= (int)(buffer.Capacity * LowWatermarkRatio))
                 {
                     if (evictionBatchDepth > 0)
@@ -462,6 +459,8 @@ namespace OverHaulers
                 }
 
                 // BREAKPOINT ANCHOR: SeqLock Optimistic Read Validation
+                // Full barrier prevents weak-memory CPUs (ARM64) from hoisting v2 ahead of the probe-loop payload loads.
+                Thread.MemoryBarrier();
                 int v2 = Volatile.Read(ref tableVersion);
                 if (v1 == v2)
                 {
@@ -603,7 +602,7 @@ namespace OverHaulers
         {
             TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
             int targetCapacity = buffer.Capacity;
-            if (!dynamicScalingEnabled || targetCapacity <= minConfiguredCapacity ||
+            if (targetCapacity <= minConfiguredCapacity ||
                 occupiedSlots > (int)(targetCapacity * LowWatermarkRatio))
             {
                 return;

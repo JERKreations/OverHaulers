@@ -39,7 +39,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckPackUnpack(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, forwardTelemetry: false, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, forwardTelemetry: false, minimumCapacity: TestCapacity);
             float[] samples = { 0f, -12.5f, 123456.78f, -0.0001f, 0.001f, 9999.99f };
 
             for (int i = 0; i < samples.Length; i++)
@@ -60,7 +60,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckNeutralDefaults(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
 
             Expect.Equal(0f, table.GetOffsetThreadSafe(42), "offset of unknown pawn");
 
@@ -81,7 +81,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckWriteOverwriteRead(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
 
             table.WriteState(10, 7.5f);
             Expect.Equal(7.5f, table.GetOffsetThreadSafe(10), "offset after write");
@@ -106,7 +106,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckEvictAndReset(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
 
             table.WriteState(20, 1f);
             Expect.True(table.Evict(20), "evicting a present key must report true");
@@ -130,7 +130,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckClusterEviction(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
             List<int> ids = IdsForSlot(table, 100, 8);
 
             // Evict each position within the cluster in turn and verify every other key is still reachable.
@@ -162,7 +162,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckRandomAgainstModel(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
 
             // Two natural slots three apart so their probe chains interleave, plus an isolated third cluster.
             List<int> universe = new List<int>();
@@ -210,7 +210,7 @@ namespace OverHaulers
         /// </remarks>
         private static void CheckSaturation(SelfCheckContext ctx)
         {
-            SnapshotTable table = new SnapshotTable(TestCapacity, enableDynamicScaling: false);
+            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
             int window = SnapshotTable.MaxProbeSteps;
             int overflow = 4;
             List<int> ids = IdsForSlot(table, 50, window + overflow);
@@ -312,7 +312,6 @@ namespace OverHaulers
             SnapshotTable table = new SnapshotTable(
                 TestCapacity,
                 forwardTelemetry: false,
-                enableDynamicScaling: true,
                 minimumCapacity: TestCapacity
             );
             Expect.Equal(TestCapacity, table.Capacity, "synthetic table initial capacity");
@@ -358,7 +357,6 @@ namespace OverHaulers
             SnapshotTable liveSizingTable = new SnapshotTable(
                 SnapshotTable.DefaultCapacity,
                 forwardTelemetry: false,
-                enableDynamicScaling: true,
                 minimumCapacity: SnapshotTable.MinCapacity
             );
             Expect.Equal(SnapshotTable.DefaultCapacity, liveSizingTable.Capacity, "live table must start at default capacity");
@@ -427,7 +425,6 @@ namespace OverHaulers
             SnapshotTable table = new SnapshotTable(
                 SnapshotTable.DefaultCapacity,
                 forwardTelemetry: false,
-                enableDynamicScaling: true,
                 minimumCapacity: SnapshotTable.MinCapacity
             );
 
@@ -583,7 +580,7 @@ namespace OverHaulers
         {
             int minimum = TestCapacity >> 2;
             SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: minimum);
-            SnapshotTable minimumHash = new SnapshotTable(minimum, enableDynamicScaling: false, minimumCapacity: minimum);
+            SnapshotTable minimumHash = new SnapshotTable(minimum, minimumCapacity: minimum);
             List<int> ids = IdsForSlot(minimumHash, 0, SnapshotTable.MaxProbeSteps + 1);
             int extraId = IdsForSlot(table, minimum >> 1, 1)[0];
 
@@ -599,7 +596,7 @@ namespace OverHaulers
             }
 
             table = new SnapshotTable(TestCapacity, minimumCapacity: minimum);
-            SnapshotTable halfHash = new SnapshotTable(TestCapacity >> 1, enableDynamicScaling: false, minimumCapacity: minimum);
+            SnapshotTable halfHash = new SnapshotTable(TestCapacity >> 1, minimumCapacity: minimum);
             ids = IdsForSlot(halfHash, 0, SnapshotTable.MaxProbeSteps + 1);
             extraId = IdsForSlot(table, minimum >> 1, 1)[0];
             for (int i = 0; i < ids.Count; i++) table.WriteState(ids[i], ids[i]);

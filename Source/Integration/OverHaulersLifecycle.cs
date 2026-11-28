@@ -272,12 +272,17 @@ namespace OverHaulers
         private void TeardownSession()
         {
             LifecycleHooks.RaiseRuntimeResetting();
+            LifecycleHooks.RaiseSessionTransitioning();
             OHLog.ActivityJournal.Discard();
 
             PawnDataRegistry.ClearAllCaches();
+            PerformanceTelemetry.ResetCounters();
             DetailedModelRegistry.Clear();
             InfoCardOverlay.ClearCache();
             SpeciesBaselineCalibration.Reset();
+            lastSeenTick = int.MinValue;
+            lastReportTick = -1;
+            coreInitializedTick = -1;
             nextAdaptiveRetryTick = -1;
         }
 
@@ -287,6 +292,7 @@ namespace OverHaulers
         private void BeginSession(int currentTick)
         {
             LifecycleHooks.RaiseRuntimeResetting();
+            LifecycleHooks.RaiseSessionTransitioning();
             lastSeenTick = int.MinValue;
             lastReportTick = -1;
             nextAdaptiveRetryTick = -1;
@@ -298,10 +304,11 @@ namespace OverHaulers
             // 1. Verify stat adoption integrity against late static startup mods
             IntegrationPipeline.VerifyAdoptedStatIntegrity();
 
-            // 2. Clear all cached pawn data, presentation models, and UI layout typography
+            // 2. Clear all cached pawn data, interval telemetry, presentation models, and UI layout typography
             int snapshotPurged = MassSnapshotCache.OccupiedSlotsCount;
             int presPurged = DetailedModelRegistry.ActiveEntryCount;
             PawnDataRegistry.ClearAllCaches();
+            PerformanceTelemetry.ResetCounters();
             OHLog.ActivityJournal.RecordBullet("OverHaulers_Event_Snapshot_Cleared".Translate(
                 snapshotPurged,
                 MassSnapshotCache.TableCapacity

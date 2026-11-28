@@ -25,7 +25,7 @@
   <!-- ========================================================================= -->
   <!-- 4. SNAPSHOT TABLE & REGISTRY CHECKPOINTS                                  -->
   <!-- ========================================================================= -->
-  <OverHaulers_Event_Snapshot_Initialized>Snapshot table initialized: Capacity {0} slots (Mode: {1}, Min: {2}, Max: {3}, Probe window: {4}).</OverHaulers_Event_Snapshot_Initialized>
+  <OverHaulers_Event_Snapshot_Initialized>Snapshot table initialized: Capacity {0} slots (Min: {1}, Max: {2}, Probe window: {3}).</OverHaulers_Event_Snapshot_Initialized>
   <OverHaulers_Event_Snapshot_ScaleEvent>Snapshot table capacity changed: {0} ➔ {1} slots (Before: {2}/{0} occupied, {3}% load).</OverHaulers_Event_Snapshot_ScaleEvent>
   <OverHaulers_Event_Snapshot_Cleared>Snapshot table cleared: Removed {0} entries; capacity restored to {1} slots.</OverHaulers_Event_Snapshot_Cleared>
   <OverHaulers_Log_Presentation_ScaledUp>Presentation model cache dynamically expanded: {0} ➔ {1} slots due to active UI working-set contention ({2} recycles in burst window).</OverHaulers_Log_Presentation_ScaledUp>

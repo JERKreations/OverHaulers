@@ -79,6 +79,15 @@ namespace OverHaulers
             // In additive de-duplicate-only mode, the foreign stat's value stays untouched and MassUtility.Capacity delivers the offset here.
             if (IntegrationPipeline.IsForeignStatAdopted && !IntegrationPipeline.IsAdoptedStatAdditiveBonus)
             {
+                bool enforceFloorForPawn = !SpeciesBaselineCalibration.IsResolvingBaseline &&
+                    p.thingIDNumber > 0 &&
+                    PawnDataRegistry.CanCarryCaravanMass(p);
+
+                if (enforceFloorForPawn)
+                {
+                    __result = MassCapacitySolver.EnforceHardCompatibilitySafetyFloorForPawn(__result, p);
+                }
+
                 if (IntegrationPipeline.ActiveProfileSyncFormationCapacity && explanation != null)
                 {
                     // BREAKPOINT ANCHOR: Order-Agnostic Capacity Query
@@ -86,6 +95,12 @@ namespace OverHaulers
                     // regardless of whether Over Haulers or the host mod executed its postfix first.
                     StatDef adoptedStat = IntegrationPipeline.ActiveMassCapacityStat;
                     float finalCapacity = adoptedStat != null ? p.GetStatValue(adoptedStat) : __result;
+                    if (enforceFloorForPawn &&
+                        MassCapacitySolver.ActiveConfiguration.EnableHardCompatibilitySafetyFloor &&
+                        finalCapacity < MassCapacitySolver.HardCompatibilitySafetyFloorKg)
+                    {
+                        finalCapacity = MassCapacitySolver.HardCompatibilitySafetyFloorKg;
+                    }
                     SyncFormationCapacityEntry(explanation, p, finalCapacity);
                 }
                 return;

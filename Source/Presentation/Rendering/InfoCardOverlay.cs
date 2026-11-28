@@ -447,9 +447,9 @@ namespace OverHaulers
                     if (hasIconTag)
                     {
                         float targetY = relativeY + iconOffsetYBase;
-                        if (line.Contains(TagProsthetic)) ExtractIconCommand('P', TagProsthetic, line, tagReplacement, iconSize, targetY, node.Icons);
-                        if (line.Contains(TagAthletic)) ExtractIconCommand('A', TagAthletic, line, tagReplacement, iconSize, targetY, node.Icons);
-                        if (line.Contains(TagInjury)) ExtractIconCommand('I', TagInjury, line, tagReplacement, iconSize, targetY, node.Icons);
+                        if (line.Contains(TagProsthetic)) ExtractIconCommand('P', TagProsthetic, line, tagReplacement, rectWidth, singleLineHeight, exactFontPitch, iconSize, targetY, node.Icons);
+                        if (line.Contains(TagAthletic)) ExtractIconCommand('A', TagAthletic, line, tagReplacement, rectWidth, singleLineHeight, exactFontPitch, iconSize, targetY, node.Icons);
+                        if (line.Contains(TagInjury)) ExtractIconCommand('I', TagInjury, line, tagReplacement, rectWidth, singleLineHeight, exactFontPitch, iconSize, targetY, node.Icons);
                     }
 
                     // Measure true Unity word-wrapped row count on the printable line
@@ -476,29 +476,119 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Extracts an icon command from a line of text if the specified tag is present, calculating its position and adding it to the list of commands.
+        /// Extracts an icon command from a line of text if the specified tag is present,
+        /// calculating both single-line and word-wrapped visual coordinates before adding it to <paramref name="commands"/>.
         /// </summary>
-        /// <param name="type">The type of the icon to extract.</param>
-        /// <param name="tag">The tag to look for in the line of text.</param>
-        /// <param name="line">The line of text to process.</param>
-        /// <param name="tagReplacement">The string to replace the tag with.</param>
-        /// <param name="size">The size of the icon.</param>
-        /// <param name="relY">The relative Y position of the icon.</param>
-        /// <param name="commands">The list of cached icon commands to add to.</param>
-        private static void ExtractIconCommand(char type, string tag, string line, string tagReplacement, float size, float relY, List<CachedIconCommand> commands)
+        private static void ExtractIconCommand(
+            char type,
+            string tag,
+            string line,
+            string tagReplacement,
+            float rectWidth,
+            float singleLineHeight,
+            float exactFontPitch,
+            float size,
+            float relY,
+            List<CachedIconCommand> commands)
         {
             int idx = line.IndexOf(tag, StringComparison.Ordinal);
-            if (idx >= 0)
-            {
-                string substringLeft = line.Substring(0, idx)
-                    .Replace(TagProsthetic, tagReplacement)
-                    .Replace(TagAthletic, tagReplacement)
-                    .Replace(TagInjury, tagReplacement)
-                    .StripTags();
+            if (idx < 0) return;
 
-                float offsetX = Text.CalcSize(substringLeft).x;
-                commands.Add(new CachedIconCommand { IconType = type, OffsetX = offsetX, OffsetY = relY, Size = size });
+            string prefixRich = line.Substring(0, idx)
+                .Replace(TagProsthetic, tagReplacement)
+                .Replace(TagAthletic, tagReplacement)
+                .Replace(TagInjury, tagReplacement);
+
+            MeasureWrappedIconCoordinates(
+                prefixRich,
+                tagReplacement,
+                rectWidth,
+                singleLineHeight,
+                exactFontPitch,
+                out float offsetX,
+                out float wrappedRowOffsetY);
+
+            commands.Add(new CachedIconCommand
+            {
+                IconType = type,
+                OffsetX = offsetX,
+                OffsetY = relY + wrappedRowOffsetY,
+                Size = size
+            });
+        }
+
+        /// <summary>
+        /// Resolves exact X and wrapped-row Y offsets for an icon placeholder following <paramref name="prefixRich"/>,
+        /// taking a zero-overhead fast path whenever the placeholder fits on row 0.
+        /// </summary>
+        private static void MeasureWrappedIconCoordinates(
+            string prefixRich,
+            string tagReplacement,
+            float rectWidth,
+            float singleLineHeight,
+            float exactFontPitch,
+            out float offsetX,
+            out float wrappedRowOffsetY)
+        {
+            string probe = prefixRich + tagReplacement;
+            if (rectWidth <= 0f || exactFontPitch <= 0.01f || Text.CalcSize(probe).x <= rectWidth)
+            {
+                offsetX = string.IsNullOrEmpty(prefixRich) ? 0f : Text.CalcSize(prefixRich).x;
+                wrappedRowOffsetY = 0f;
+                return;
             }
+
+            float probeHeight = Text.CalcHeight(probe, rectWidth);
+            if (probeHeight <= singleLineHeight + 0.5f)
+            {
+                offsetX = string.IsNullOrEmpty(prefixRich) ? 0f : Text.CalcSize(prefixRich).x;
+                wrappedRowOffsetY = 0f;
+                return;
+            }
+
+            int wrappedRow = Math.Max(0, (int)Math.Round((probeHeight - singleLineHeight) / exactFontPitch));
+            wrappedRowOffsetY = wrappedRow * exactFontPitch;
+
+            float prefixSelfHeight = string.IsNullOrEmpty(prefixRich)
+                ? singleLineHeight
+                : Text.CalcHeight(prefixRich, rectWidth);
+
+            // If prefixRich finishes on an earlier visual row than the placeholder, the icon starts at x = 0 on the wrapped row.
+            if (prefixSelfHeight < probeHeight - 0.5f)
+            {
+                offsetX = 0f;
+                return;
+            }
+
+            int wrapStart = 0;
+            int tagDepth = 0;
+            for (int i = prefixRich.Length - 1; i >= 0; i--)
+            {
+                char ch = prefixRich[i];
+                if (ch == '>')
+                {
+                    tagDepth++;
+                }
+                else if (ch == '<')
+                {
+                    if (tagDepth > 0) tagDepth--;
+                }
+                else if (ch == ' ' && tagDepth == 0)
+                {
+                    string beforeSpace = prefixRich.Substring(0, i);
+                    float beforeHeight = string.IsNullOrEmpty(beforeSpace)
+                        ? singleLineHeight
+                        : Text.CalcHeight(beforeSpace, rectWidth);
+                    if (beforeHeight < prefixSelfHeight - 0.5f)
+                    {
+                        wrapStart = i + 1;
+                        break;
+                    }
+                }
+            }
+
+            string tailPrefix = wrapStart < prefixRich.Length ? prefixRich.Substring(wrapStart) : string.Empty;
+            offsetX = string.IsNullOrEmpty(tailPrefix) ? 0f : Text.CalcSize(tailPrefix).x;
         }
 
         /// <summary>
@@ -506,7 +596,7 @@ namespace OverHaulers
         /// </summary>
         /// <param name="scalePercent">The scale percent to determine the tag replacement for.</param>
         /// <returns>The appropriate tag replacement string based on the scale percent.</returns>
-        private static string GetTagReplacement(float scalePercent)
+        internal static string GetTagReplacement(float scalePercent)
         {
             if (scalePercent > 1.05f) return "     ";
             if (scalePercent > 0.85f) return "    ";

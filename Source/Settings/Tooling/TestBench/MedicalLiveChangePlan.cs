@@ -86,6 +86,7 @@ namespace OverHaulers
             {
                 bool ready = IsPawnPart(pawn, intent.Part) &&
                     !pawn.health.hediffSet.PartIsMissing(intent.Part) &&
+                    !pawn.health.hediffSet.AncestorHasDirectlyAddedParts(intent.Part) &&
                     intent.Damage != null &&
                     intent.Amount > 0f;
                 return new MedicalLiveChange(
@@ -207,7 +208,8 @@ namespace OverHaulers
                     bool hasPart = IsPawnPart(pawn, pair.Key);
                     bool pendingRestoration = IsPartOrDescendantCoveredByRestoration(pair.Key, pendingRestorations);
                     MedicalLiveChangeStatus status = hasPart &&
-                        (!pawn.health.hediffSet.PartIsMissing(pair.Key) || pendingRestoration)
+                        (!pawn.health.hediffSet.PartIsMissing(pair.Key) || pendingRestoration) &&
+                        (!pawn.health.hediffSet.AncestorHasDirectlyAddedParts(pair.Key) || pendingRestoration)
                         ? MedicalLiveChangeStatus.Ready
                         : MedicalLiveChangeStatus.Stale;
                     changes.Add(new MedicalLiveChange(

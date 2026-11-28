@@ -23,6 +23,11 @@ namespace OverHaulers
             }
             return groups;
         }
+
+        internal void ClearDimension(GroupingDimension dimension)
+        {
+            expandedByDimension.Remove(dimension);
+        }
     }
 
     /// <summary>
@@ -82,6 +87,15 @@ namespace OverHaulers
             this.doCloseButton = false;
             this.closeOnClickedOutside = true;
             this.absorbInputAroundWindow = true;
+        }
+
+        /// <summary>
+        /// Clears colony-specific accordion expansion state across game session transitions
+        /// while retaining species-level browsing preferences.
+        /// </summary>
+        internal static void ClearSessionColonyState()
+        {
+            session.ClearDimension(GroupingDimension.Colony);
         }
 
         #endregion

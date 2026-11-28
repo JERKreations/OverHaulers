@@ -148,9 +148,12 @@ namespace OverHaulers
         public bool CanSimulateDamage(BodyPartRecord part, DamageDef damage, float damageFraction)
         {
             if (headlessPawn?.health?.hediffSet == null || part == null || damage == null ||
+                part.coverageAbs <= 0f ||
                 float.IsNaN(damageFraction) || float.IsInfinity(damageFraction) ||
                 damageFraction <= 0f || damageFraction > 1f ||
-                headlessPawn.health.hediffSet.PartIsMissing(part))
+                headlessPawn.health.hediffSet.PartIsMissing(part) ||
+                (part.parent != null && headlessPawn.health.hediffSet.PartIsMissing(part.parent)) ||
+                headlessPawn.health.hediffSet.AncestorHasDirectlyAddedParts(part))
                 return false;
 
             using (EnterSafetyFallbackScope())
@@ -188,7 +191,10 @@ namespace OverHaulers
             {
                 BodyPartRecord part = parts[i];
                 if (headlessPawn?.health?.hediffSet == null || part == null ||
-                    part.coverageAbs <= 0f || headlessPawn.health.hediffSet.PartIsMissing(part))
+                    part.coverageAbs <= 0f ||
+                    headlessPawn.health.hediffSet.PartIsMissing(part) ||
+                    (part.parent != null && headlessPawn.health.hediffSet.PartIsMissing(part.parent)) ||
+                    headlessPawn.health.hediffSet.AncestorHasDirectlyAddedParts(part))
                     continue;
 
                 if (firstEligible == null) firstEligible = part;

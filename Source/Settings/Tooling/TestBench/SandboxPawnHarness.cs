@@ -380,7 +380,9 @@ namespace OverHaulers
                 {
                     PartType type = template.PartTypes[i];
                     int parent = template.ParentIndices[i];
-                    bool isRoot = parent == -1 || template.PartTypes[parent] != type;
+                    bool isRoot = template.RootPartIndex != null
+                        ? template.RootPartIndex[i] == i
+                        : (parent == -1 || !Pass02_AppendageSubCompiler.IsLimbType(template.PartTypes[parent]));
                     BodyPartRecord part = template.IndexedParts[i];
 
                     if (isRoot && type == PartType.ManipulationPart && !armDone)
@@ -656,7 +658,7 @@ namespace OverHaulers
                         }
                     }
 
-                    relevantHediffs.Sort((a, b) => GetPartDepth(a?.Part).CompareTo(GetPartDepth(b?.Part)));
+                    relevantHediffs.Sort(HeadlessPawnShell.CompareClonedHediffOrder);
 
                     for (int i = 0; i < relevantHediffs.Count; i++)
                     {

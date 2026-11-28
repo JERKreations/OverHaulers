@@ -49,6 +49,8 @@ namespace OverHaulers
 
         #region 2. [VIEW-04-B] PUBLIC CANONICAL EXPLANATION & CONFIGURATION API
 
+        #region 2A. CONFIGURATION PUSH API
+
         /// <summary>
         /// Updates the active color palette and verbose formatting rules pushed downward from Settings.
         /// Preserves strict downward layer directionality (Presentation never references Settings).
@@ -72,7 +74,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. [VIEW-04-B] PUBLIC CANONICAL EXPLANATION API
+        #region 2B. CANONICAL EXPLANATION ENTRY POINT
 
         /// <summary>
         /// [VIEW-04] Canonical Single Source of Truth (SSoT) entry point formatting the Caravan Mass Capacity breakdown.
@@ -133,6 +135,8 @@ namespace OverHaulers
                 pooledDetailsBuilder.Clear();
             }
         }
+
+        #endregion
 
         #endregion
 

@@ -59,10 +59,11 @@ namespace OverHaulers
             for (int i = 0; i < partCount; i++)
             {
                 PartType type = resolvedTypes[i];
-                if (type == PartType.ManipulationPart || type == PartType.MovingPart || type == PartType.DualLimb)
+                if (Pass02_AppendageSubCompiler.IsLimbType(type))
                 {
                     BodyPartRecord part = bodyDef.AllParts[i];
-                    bool isLimbRoot = part.parent == null || resolvedTypes[template.GetPartIndex(part.parent)] != type;
+                    int parentIdx = part.parent != null ? template.GetPartIndex(part.parent) : -1;
+                    bool isLimbRoot = parentIdx == -1 || !Pass02_AppendageSubCompiler.IsLimbType(resolvedTypes[parentIdx]);
 
                     if (isLimbRoot)
                     {

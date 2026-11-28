@@ -65,12 +65,12 @@ namespace OverHaulers
         #region 3. SNAPSHOT TABLE EVENTS
 
         /// <summary>
-        /// Logs the initialization of the snapshot table with its capacity, dynamic scaling status, minimum and maximum capacities,
+        /// Logs the initialization of the snapshot table with its capacity, minimum and maximum capacities,
         /// and probe depth. Automatically routes into the active ActivityJournal during engine bootstrap.
         /// </summary>
-        public static void SnapshotTableInitialized(int capacity, bool dynamic, int min, int max, int probeDepth) =>
+        public static void SnapshotTableInitialized(int capacity, int min, int max, int probeDepth) =>
             OHLog.Event("OverHaulers_Event_Snapshot_Initialized",
-                capacity, dynamic ? "Dynamic" : "Static", min, max, probeDepth);
+                capacity, min, max, probeDepth);
 
         /// <summary>Logs a snapshot table capacity change with its previous occupancy and load, routing it into an active journal.</summary>
         public static void SnapshotTableCapacityChanged(int oldCapacity, int newCapacity, int occupancy, float loadPercent) =>

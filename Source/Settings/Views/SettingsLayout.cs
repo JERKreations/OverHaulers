@@ -694,45 +694,6 @@ namespace OverHaulers
             return true;
         }
 
-        /// <summary>
-        /// Parses and clamps a numeric slider text buffer according to configured step and integer rules.
-        /// </summary>
-        /// <param name="rawBuffer">The raw text input from the slider's text field.</param>
-        /// <param name="min">The minimum allowed value.</param>
-        /// <param name="max">The maximum allowed value.</param>
-        /// <param name="step">The step increment for the slider.</param>
-        /// <param name="isInteger">Whether the slider only accepts integer values.</param>
-        /// <param name="parsedValue">The resulting parsed and clamped value if successful.</param>
-        /// <returns>True if the input was successfully parsed and clamped; otherwise, false.</returns>
-        private static bool TryParseClampedInput(
-            string rawBuffer,
-            float min,
-            float max,
-            float step,
-            bool isInteger,
-            out float parsedValue)
-        {
-            parsedValue = 0f;
-            if (string.IsNullOrEmpty(rawBuffer)) return false;
-
-            string normalizedInput = rawBuffer.Replace(',', '.');
-            if (!float.TryParse(normalizedInput, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float parsed))
-            {
-                return false;
-            }
-
-            float clamped = Math.Min(max, Math.Max(min, parsed));
-            if (step > 0.0001f)
-            {
-                clamped = (float)Math.Round(clamped / step, MidpointRounding.ToEven) * step;
-            }
-
-            parsedValue = isInteger
-                ? (float)Math.Round(clamped, MidpointRounding.ToEven)
-                : (float)Math.Round(clamped, 2, MidpointRounding.ToEven);
-            return true;
-        }
-
         #endregion
 
         #region 8. BUTTONS & ACTIONS

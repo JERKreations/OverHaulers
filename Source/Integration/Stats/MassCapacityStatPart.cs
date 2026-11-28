@@ -5,10 +5,8 @@ using Verse;
 
 namespace OverHaulers
 {
-    #region 1. [INT-04] FOREIGN STAT ADOPTION HOOK (STATPART)
-
     /// <summary>
-    /// StatPart injected into foreign mass capacity StatDefs (e.g., VEF_MassCarryCapacity).
+    /// [INT-04] StatPart injected into foreign mass capacity StatDefs (e.g., VEF_MassCarryCapacity).
     /// Responsible for delivering the OverHaulers anatomical capacity offset and injecting the
     /// detailed anatomical breakdown and bionic hyperlinks into the foreign mod's InfoCard dialog.
     /// Resides under Source/Integration/Stats/.
@@ -128,6 +126,4 @@ namespace OverHaulers
 
         #endregion
     }
-
-    #endregion
 }

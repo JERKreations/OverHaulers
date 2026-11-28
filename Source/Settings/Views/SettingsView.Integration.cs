@@ -690,7 +690,9 @@ namespace OverHaulers
             for (int i = 0; i < patch.AllAssemblyStats.Count; i++)
             {
                 StatDef stat = patch.AllAssemblyStats[i];
-                if (stat == null || stat == StatDefOf.CarryingCapacity || stat == StatDefOf.Mass) continue;
+                if (stat == null || stat == StatDefOf.CarryingCapacity
+                    || stat == StatDefOf.Mass
+                    || stat == OverHaulersStatDefOf.OverHaulers_CaravanMassCapacity) continue;
                 if (patch.CandidateStats != null && patch.CandidateStats.Contains(stat)) continue;
                 results.Add(stat);
             }

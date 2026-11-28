@@ -119,7 +119,8 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Canonical factory: Allocates a headless pawn cloning an authentic live colonist's traits and hediffs.
+        /// Canonical factory: Allocates a headless pawn cloning a live pawn's appearance, age/life-stage, Biotech genes, and hediffs
+        /// (intentionally omitting <c>story.traits</c> to avoid triggering external trait-gain hooks).
         /// </summary>
         /// <param name="source">The live pawn to clone.</param>
         /// <param name="initializeComps">If true (mid-game), fully initializes ThingComps.</param>
@@ -168,11 +169,11 @@ namespace OverHaulers
         #region 5. CANONICAL SYNTHESIS API
 
         /// <summary>
-        /// Rebuilds the core state of the headless pawn, optionally cloning traits and hediffs from a source pawn.
+        /// Rebuilds the core state of the headless pawn, optionally cloning appearance, age/life-stage, genes, and hediffs from a source pawn.
         /// This method does not register the pawn with the world or map and keeps it detached from TaleRecorder.
         /// </summary>
         /// <param name="raceDef">The species ThingDef to synthesize.</param>
-        /// <param name="source">The live pawn to clone traits and hediffs from, if any.</param>
+        /// <param name="source">The live pawn to clone appearance, age/life-stage, genes, and hediffs from, if any.</param>
         /// <param name="initializeComps">If true (mid-game), fully initializes ThingComps.</param>
         public virtual void RebuildPawnCore(ThingDef raceDef, Pawn source, bool initializeComps)
         {
@@ -363,7 +364,7 @@ namespace OverHaulers
                     if (sourceHediffs != null && sourceHediffs.Count > 0)
                     {
                         List<Hediff> sortedHediffs = new List<Hediff>(sourceHediffs);
-                        sortedHediffs.Sort((a, b) => GetPartDepth(a?.Part).CompareTo(GetPartDepth(b?.Part)));
+                        sortedHediffs.Sort(CompareClonedHediffOrder);
 
                         for (int i = 0; i < sortedHediffs.Count; i++)
                         {
@@ -427,6 +428,37 @@ namespace OverHaulers
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Deterministic SSoT ordering for cloned hediffs: sorts parents before children by anatomical depth,
+        /// then prioritizes <see cref="Hediff_AddedPart"/> ahead of <see cref="Hediff_MissingPart"/>,
+        /// <see cref="Hediff_Implant"/>, and other co-located hediffs so <c>RestorePart</c> never wipes sibling conditions.
+        /// </summary>
+        protected static int CompareClonedHediffOrder(Hediff a, Hediff b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+
+            int depthCmp = GetPartDepth(a.Part).CompareTo(GetPartDepth(b.Part));
+            if (depthCmp != 0) return depthCmp;
+
+            int priorityCmp = GetHediffCloneOrderPriority(a).CompareTo(GetHediffCloneOrderPriority(b));
+            if (priorityCmp != 0) return priorityCmp;
+
+            return a.loadID.CompareTo(b.loadID);
+        }
+
+        /// <summary>
+        /// Assigns intra-part application precedence so artificial parts restore before co-located injuries or implants.
+        /// </summary>
+        private static int GetHediffCloneOrderPriority(Hediff hediff)
+        {
+            if (hediff is Hediff_AddedPart) return 0;
+            if (hediff is Hediff_MissingPart) return 1;
+            if (hediff is Hediff_Implant) return 2;
+            return 3;
         }
 
         /// <summary>

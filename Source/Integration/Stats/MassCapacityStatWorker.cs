@@ -4,10 +4,8 @@ using Verse;
 
 namespace OverHaulers
 {
-    #region 1. [INT-03] NATIVE CARAVAN STAT WORKER
-
     /// <summary>
-    /// StatWorker for the native OverHaulers_CaravanMassCapacity stat.
+    /// [INT-03] StatWorker for the native OverHaulers_CaravanMassCapacity stat.
     /// Handles stat evaluation, InfoCard explanation rendering, and hyperlinking when operating
     /// in native standalone presentation mode.
     /// Resides under Source/Integration/Stats/.
@@ -112,6 +110,4 @@ namespace OverHaulers
 
         #endregion
     }
-
-    #endregion
 }

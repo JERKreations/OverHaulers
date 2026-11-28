@@ -66,7 +66,6 @@ namespace OverHaulers
 
             PerformanceReport.SnapshotTableInitialized(
                 TableCapacity,
-                dynamic: true,
                 SnapshotTable.MinCapacity,
                 SnapshotTable.MaxCapacity,
                 MaxProbeSteps
