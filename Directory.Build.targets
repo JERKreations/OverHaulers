@@ -1,0 +1,17 @@
+<Project>
+
+  <!-- Evaluated after each .csproj sets $(VersionFolder) and before CoreCompile -->
+  <PropertyGroup>
+    <PathMap Condition="'$(PathMap)' == ''">$(MSBuildProjectDirectory)=OverHaulers_$(VersionFolder)</PathMap>
+  </PropertyGroup>
+
+  <!-- Automatic copy to local RimWorld Mods folder for whichever version project was built -->
+  <Target Name="DeployToGameMods" AfterTargets="Build" Condition="'$(GameModDir)' != '' and Exists('$(GameModDir)') and '$(VersionFolder)' != ''">
+    <Copy
+      SourceFiles="$(TargetPath)"
+      DestinationFolder="$(GameModDir)\$(VersionFolder)\Assemblies"
+      SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="[DEPLOY] Copied $(TargetFileName) -&gt; $(GameModDir)\$(VersionFolder)\Assemblies\" />
+  </Target>
+
+</Project>

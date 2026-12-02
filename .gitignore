@@ -4,6 +4,7 @@
 obj/
 bin/
 *.user
+*.Local.props
 *.suo
 *.cache
 *.pdb
@@ -16,6 +17,7 @@ bin/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+!.vscode/settings.json
 .idea/
 
 # ==========================================

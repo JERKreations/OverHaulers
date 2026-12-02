@@ -7,35 +7,10 @@
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/OverHaulers.csproj",
+        "${workspaceFolder}/Source/1.6/OverHaulers.1.6.csproj",
         "-c",
-        "Release_1.6",
-        "--no-incremental"
+        "Release"
       ],
-      "problemMatcher": "$msCompile",
-      "group": "build"
-    },
-    {
-      "label": "Build RimWorld 1.5",
-      "type": "process",
-      "command": "dotnet",
-      "args": [
-        "build",
-        "${workspaceFolder}/OverHaulers.csproj",
-        "-c",
-        "Release_1.5",
-        "--no-incremental"
-      ],
-      "problemMatcher": "$msCompile",
-      "group": "build"
-    },
-    {
-      "label": "Build ALL (1.5 + 1.6)",
-      "dependsOn": [
-        "Build RimWorld 1.5",
-        "Build RimWorld 1.6"
-      ],
-      "dependsOrder": "sequence",
       "problemMatcher": "$msCompile",
       "group": {
         "kind": "build",
@@ -43,13 +18,59 @@
       }
     },
     {
-      "label": "Clean All Assemblies",
+      "label": "Build RimWorld 1.5 (Frozen)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/Source/1.5/OverHaulers.1.5.csproj",
+        "-c",
+        "Release"
+      ],
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
+      "label": "Build ALL",
+      "dependsOn": [
+        "Build RimWorld 1.5 (Frozen)",
+        "Build RimWorld 1.6"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
+      "label": "Clean RimWorld 1.5",
       "type": "process",
       "command": "dotnet",
       "args": [
         "clean",
-        "${workspaceFolder}/OverHaulers.csproj"
+        "${workspaceFolder}/Source/1.5/OverHaulers.1.5.csproj",
+        "-c",
+        "Release"
       ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Clean RimWorld 1.6",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "clean",
+        "${workspaceFolder}/Source/1.6/OverHaulers.1.6.csproj",
+        "-c",
+        "Release"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Clean ALL",
+      "dependsOn": [
+        "Clean RimWorld 1.5",
+        "Clean RimWorld 1.6"
+      ],
+      "dependsOrder": "sequence",
       "problemMatcher": "$msCompile"
     }
   ]
