@@ -58,6 +58,10 @@ namespace OverHaulers
         /// <summary>[VIEW-01] Configurable percentile deficit floor expressed in absolute measurement (e.g. 8.0 kg).</summary>
         public float ConfigurablePercentileFloorKg { get; set; }
 
+        #endregion
+
+        #region 3. LIFECYCLE & RESET
+
         /// <summary>Instantiates a new empty Caravan Mass Capacity model with baseline default parameters.</summary>
         public MassCapacityModel()
         {
@@ -67,9 +71,26 @@ namespace OverHaulers
             Explanation = "";
         }
 
+        /// <summary>Resets only the visual node pool cursor and lookup table without clearing model scalar metrics.</summary>
+        public void ResetNodePool()
+        {
+            poolIndex = 0;
+            Array.Clear(nodeByPartIndex, 0, nodeByPartIndex.Length);
+            Explanation = "";
+        }
+
+        /// <summary>Resets the pool pointer and clears all presentation metrics.</summary>
+        public void ResetPool()
+        {
+            ResetNodePool();
+            ConsciousnessLevel = 1.0f;
+            ConfigurablePercentileFloorPercent = 0f;
+            ConfigurablePercentileFloorKg = 0f;
+        }
+
         #endregion
 
-        #region 3. VISUAL NODE POOLING & RESET
+        #region 4. NODE POOLING & INDEX LOOKUP
 
         /// <summary>Reuses a visual node or creates one when the pool is exhausted.</summary>
         public PartViewNode AcquireNode()
@@ -88,23 +109,6 @@ namespace OverHaulers
                 poolIndex++;
                 return node;
             }
-        }
-
-        /// <summary>Resets only the visual node pool cursor and lookup table without clearing model scalar metrics.</summary>
-        public void ResetNodePool()
-        {
-            poolIndex = 0;
-            Array.Clear(nodeByPartIndex, 0, nodeByPartIndex.Length);
-            Explanation = "";
-        }
-
-        /// <summary>Resets the pool pointer and clears all presentation metrics.</summary>
-        public void ResetPool()
-        {
-            ResetNodePool();
-            ConsciousnessLevel = 1.0f;
-            ConfigurablePercentileFloorPercent = 0f;
-            ConfigurablePercentileFloorKg = 0f;
         }
 
         /// <summary>
@@ -139,7 +143,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 4. AILMENT LIST DEDUPLICATION HELPERS
+        #region 5. AILMENT LIST DEDUPLICATION HELPERS
 
         /// <summary>Clears the ailments collection.</summary>
         public void ClearAilments()

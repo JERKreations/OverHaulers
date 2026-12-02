@@ -218,44 +218,6 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Filters the provided test subject groups to include only those entries that are capable of joining a caravan.
-        /// </summary>
-        /// <param name="sourceGroups">The list of test subject groups to filter.</param>
-        /// <returns>A list of test subject groups containing only entries capable of joining a caravan.</returns>
-        private static List<TestSubjectGroup> FilterCaravanGroups(List<TestSubjectGroup> sourceGroups)
-        {
-            List<TestSubjectGroup> result = new List<TestSubjectGroup>();
-            for (int g = 0; g < sourceGroups.Count; g++)
-            {
-                TestSubjectGroup source = sourceGroups[g];
-                TestSubjectGroup eligible = new TestSubjectGroup(source.GroupLabel);
-                for (int i = 0; i < source.Entries.Count; i++)
-                {
-                    TestSubjectEntry entry = source.Entries[i];
-                    if (PawnDataRegistry.IsSpeciesCaravanCapable(entry.RaceDef)) eligible.Entries.Add(entry);
-                }
-                if (eligible.Entries.Count > 0) result.Add(eligible);
-            }
-            return result;
-        }
-
-        /// <summary>
-        /// Determines whether a given test subject entry matches the specified filter text.
-        /// </summary>
-        /// <param name="entry">The test subject entry to evaluate against the filter.</param>
-        /// <param name="cleanFilter">The trimmed filter text to match against the entry's properties.</param>
-        /// <returns>True if the entry matches the filter; otherwise, false.</returns>
-        private static bool MatchesFilter(TestSubjectEntry entry, string cleanFilter)
-        {
-            if (entry.Label != null && entry.Label.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (entry.ModName != null && entry.ModName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (entry.BodyDef?.defName != null && entry.BodyDef.defName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (entry.CategoryName != null && entry.CategoryName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (entry.FleshTypeName != null && entry.FleshTypeName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
-        }
-
-        /// <summary>
         /// Clears the cached test subject data, including all subjects and grouped collections, and resets the initialization state.
         /// </summary>
         public static void ClearCache()
@@ -368,7 +330,7 @@ namespace OverHaulers
                 displayLabel,
                 pawn.RaceProps.body,
                 pawn.def,
-                pawn.Faction?.Name ?? "Colony",
+                pawn.Faction?.Name ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Colony"),
                 ResolveCategory(pawn.def),
                 ResolveFleshType(pawn.def),
                 pawn
@@ -419,7 +381,7 @@ namespace OverHaulers
                         if (string.IsNullOrEmpty(readableName)) readableName = thing.defName;
 
                         ModContentPack modPack = thing.modContentPack;
-                        string modName = modPack?.Name ?? "Core";
+                        string modName = modPack?.Name ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Unknown");
                         
                         string catName = ResolveCategory(thing);
                         string fleshName = ResolveFleshType(thing);
@@ -487,6 +449,48 @@ namespace OverHaulers
             }
         }
 
+        #endregion
+
+        #region 6. PRIVATE FILTERING & RESOLUTION HELPERS
+
+        /// <summary>
+        /// Filters the provided test subject groups to include only those entries that are capable of joining a caravan.
+        /// </summary>
+        /// <param name="sourceGroups">The list of test subject groups to filter.</param>
+        /// <returns>A list of test subject groups containing only entries capable of joining a caravan.</returns>
+        private static List<TestSubjectGroup> FilterCaravanGroups(List<TestSubjectGroup> sourceGroups)
+        {
+            List<TestSubjectGroup> result = new List<TestSubjectGroup>();
+            for (int g = 0; g < sourceGroups.Count; g++)
+            {
+                TestSubjectGroup source = sourceGroups[g];
+                TestSubjectGroup eligible = new TestSubjectGroup(source.GroupLabel);
+                for (int i = 0; i < source.Entries.Count; i++)
+                {
+                    TestSubjectEntry entry = source.Entries[i];
+                    if (PawnDataRegistry.IsSpeciesCaravanCapable(entry.RaceDef)) eligible.Entries.Add(entry);
+                }
+                if (eligible.Entries.Count > 0) result.Add(eligible);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Determines whether a given test subject entry matches the specified filter text.
+        /// </summary>
+        /// <param name="entry">The test subject entry to evaluate against the filter.</param>
+        /// <param name="cleanFilter">The trimmed filter text to match against the entry's properties.</param>
+        /// <returns>True if the entry matches the filter; otherwise, false.</returns>
+        private static bool MatchesFilter(TestSubjectEntry entry, string cleanFilter)
+        {
+            if (entry.Label != null && entry.Label.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (entry.ModName != null && entry.ModName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (entry.BodyDef?.defName != null && entry.BodyDef.defName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (entry.CategoryName != null && entry.CategoryName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (entry.FleshTypeName != null && entry.FleshTypeName.IndexOf(cleanFilter, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
         /// <summary>
         /// Populates a list of test subject groups from a dictionary mapping keys to lists of test subject entries.
         /// </summary>
@@ -524,12 +528,30 @@ namespace OverHaulers
         /// <returns>A string representing the resolved category of the ThingDef.</returns>
         private static string ResolveCategory(ThingDef thing)
         {
-            if (thing?.race == null) return "Unknown";
-            
+            if (thing?.race == null) return SettingsViewUtilities.CachedText("OverHaulers_Fallback_Unknown");
+
             if (thing.thingCategories != null && thing.thingCategories.Count > 0)
                 return thing.thingCategories[0].LabelCap.ToString();
-                
-            return thing.race.intelligence.ToString().CapitalizeFirst(); 
+
+            return ResolveIntelligenceLabel(thing.race.intelligence);
+        }
+
+        /// <summary>
+        /// Maps a pawn intelligence enum to a localized fallback category label.
+        /// </summary>
+        /// <param name="intelligence">The intelligence level of the pawn.</param>
+        /// <returns>A string representing the localized fallback category label for the given intelligence.</returns>
+        private static string ResolveIntelligenceLabel(Intelligence intelligence)
+        {
+            switch (intelligence)
+            {
+                case Intelligence.Humanlike:
+                    return SettingsViewUtilities.CachedText("OverHaulers_Category_Humanlike");
+                case Intelligence.ToolUser:
+                    return SettingsViewUtilities.CachedText("OverHaulers_Category_ToolUser");
+                default:
+                    return SettingsViewUtilities.CachedText("OverHaulers_Category_Animal");
+            }
         }
 
         /// <summary>
@@ -539,10 +561,10 @@ namespace OverHaulers
         /// <returns>A string representing the resolved flesh type of the ThingDef.</returns>
         private static string ResolveFleshType(ThingDef thing)
         {
-            if (thing?.race?.FleshType == null) return "Unknown";
-            
-            return !string.IsNullOrEmpty(thing.race.FleshType.label) 
-                ? thing.race.FleshType.label.CapitalizeFirst() 
+            if (thing?.race?.FleshType == null) return SettingsViewUtilities.CachedText("OverHaulers_Fallback_Unknown");
+
+            return !string.IsNullOrEmpty(thing.race.FleshType.label)
+                ? thing.race.FleshType.label.CapitalizeFirst()
                 : thing.race.FleshType.defName.CapitalizeFirst();
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using Verse;
 
 namespace OverHaulers
@@ -50,12 +51,22 @@ namespace OverHaulers
         private static readonly ConcurrentDictionary<BodyDef, Lazy<SpeciesTopologyTemplate>> speciesTopologyCache = 
             new ConcurrentDictionary<BodyDef, Lazy<SpeciesTopologyTemplate>>();
 
-        private static bool isCompiled = false;
+        private static volatile bool isCompiled = false;
         private static readonly object compilationLock = new object();
+        private static readonly object telemetryLock = new object();
 
-        public static int globalMaxPartCount = 0;
-        public static string globalMaxPartBodyDefName = "None";
-        public static int globalMaxSkeletalDepth = 0;
+        private static int globalMaxPartCount = 0;
+        private static string globalMaxPartBodyDefName = "None";
+        private static int globalMaxSkeletalDepth = 0;
+
+        /// <summary>Largest body part count observed across cached topology compilations.</summary>
+        public static int GlobalMaxPartCount => Volatile.Read(ref globalMaxPartCount);
+
+        /// <summary>Definition name of the species body with the highest compiled part count.</summary>
+        public static string GlobalMaxPartBodyDefName => Volatile.Read(ref globalMaxPartBodyDefName);
+
+        /// <summary>Maximum skeletal tree depth observed across cached topology compilations.</summary>
+        public static int GlobalMaxSkeletalDepth => Volatile.Read(ref globalMaxSkeletalDepth);
 
         /// <summary>
         /// Single source of truth for the most recent total topology compilation duration in milliseconds.
@@ -156,9 +167,9 @@ namespace OverHaulers
                     CoreLogEvents.TopologyCompilationCompleted(
                         (float)LastCompileDurationMs,
                         totalSpecies,
-                        globalMaxPartCount, 
-                        globalMaxPartBodyDefName, 
-                        globalMaxSkeletalDepth
+                        GlobalMaxPartCount, 
+                        GlobalMaxPartBodyDefName, 
+                        GlobalMaxSkeletalDepth
                     );
                 }
                 catch (Exception ex)
@@ -195,15 +206,15 @@ namespace OverHaulers
         /// Verifies reference integrity in real-time to catch runtime mutations from genetics or alien mods.
         /// </summary>
         /// <param name="bodyDef">The target species BodyDef to resolve or compile.</param>
-        /// <returns>The compiled species topology template for the given BodyDef.</returns>
+        /// <returns>The compiled species topology template for the given BodyDef, or null if invalid.</returns>
         public static SpeciesTopologyTemplate GetOrCreateTopologyTemplate(BodyDef bodyDef)
         {
-            if (bodyDef == null) return null;
+            if (bodyDef?.AllParts == null || bodyDef.AllParts.Count == 0) return null;
 
             var lazyTemplate = speciesTopologyCache.GetOrAdd(bodyDef, def => 
                 new Lazy<SpeciesTopologyTemplate>(
-                    () => BuildSpeciesTopologyTemplate(def), 
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication
+                    () => BuildSpeciesTopologyTemplate(def, recordTelemetry: true), 
+                    LazyThreadSafetyMode.ExecutionAndPublication
                 )
             );
 
@@ -214,8 +225,11 @@ namespace OverHaulers
             {
                 OHLog.Warn("Topology.GetOrCreateTopologyTemplate", null, $"Recompiling topology template for {bodyDef.defName} due to reference desync.");
 
-                SpeciesTopologyTemplate freshTemplate = BuildSpeciesTopologyTemplate(bodyDef);
-                speciesTopologyCache[bodyDef] = new Lazy<SpeciesTopologyTemplate>(() => freshTemplate);
+                SpeciesTopologyTemplate freshTemplate = BuildSpeciesTopologyTemplate(bodyDef, recordTelemetry: true);
+                if (freshTemplate != null)
+                {
+                    speciesTopologyCache[bodyDef] = new Lazy<SpeciesTopologyTemplate>(() => freshTemplate);
+                }
                 return freshTemplate;
             }
 
@@ -277,9 +291,12 @@ namespace OverHaulers
             lock (compilationLock)
             {
                 speciesTopologyCache.Clear();
-                globalMaxPartCount = 0;
-                globalMaxPartBodyDefName = "None";
-                globalMaxSkeletalDepth = 0;
+                lock (telemetryLock)
+                {
+                    Volatile.Write(ref globalMaxPartCount, 0);
+                    Volatile.Write(ref globalMaxPartBodyDefName, "None");
+                    Volatile.Write(ref globalMaxSkeletalDepth, 0);
+                }
                 isCompiled = false; // UN-LOCK: Allows EnsureInitialized() to run cleanly again
             }
         }
@@ -391,39 +408,31 @@ namespace OverHaulers
 
         /// <summary>
         /// Compiles a fresh, standalone <see cref="SpeciesTopologyTemplate"/> for a synthetic or diagnostic
-        /// <see cref="BodyDef"/> through the canonical 5-pass pipeline without registering it in the live cache.
+        /// <see cref="BodyDef"/> through the canonical 5-pass pipeline without registering it in the live cache
+        /// or mutating global compiler high-water metrics.
         /// </summary>
         /// <param name="bodyDef">The body definition to compile.</param>
-        /// <returns>The compiled topology template, or null if <paramref name="bodyDef"/> is null.</returns>
+        /// <returns>The compiled topology template, or null if invalid.</returns>
         internal static SpeciesTopologyTemplate CompileTemplateUncached(BodyDef bodyDef)
         {
-            if (bodyDef == null) return null;
-            return BuildSpeciesTopologyTemplate(bodyDef);
+            return BuildSpeciesTopologyTemplate(bodyDef, recordTelemetry: false);
         }
 
         /// <summary>
         /// Builds a species topology template based on the specified body definition.
         /// </summary>
         /// <param name="bodyDef">The body definition to use for template construction.</param>
-        /// <returns>A species topology template representing the body structure.</returns>
-        private static SpeciesTopologyTemplate BuildSpeciesTopologyTemplate(BodyDef bodyDef)
+        /// <param name="recordTelemetry">True to update global high-water part count and depth watermarks.</param>
+        /// <returns>A species topology template representing the body structure, or null if the body definition has no parts.</returns>
+        private static SpeciesTopologyTemplate BuildSpeciesTopologyTemplate(BodyDef bodyDef, bool recordTelemetry)
         {
+            if (bodyDef?.AllParts == null || bodyDef.AllParts.Count == 0) return null;
+
             SpeciesTopologyTemplate template = new SpeciesTopologyTemplate(bodyDef);
 
             // PASS 1: Skeletal Depth Traversal & Cranial Sub-Tree Ingress
             Pass01_CranialSubCompiler.CompileCranialAncestry(
                 bodyDef, template, out int[] parentIndices, out bool[] headAncestry, out int maxDepth);
-
-            int currentMaxDepth;
-            do
-            {
-                currentMaxDepth = globalMaxSkeletalDepth;
-                if (maxDepth <= currentMaxDepth) break;
-            } 
-            while (System.Threading.Interlocked.CompareExchange(
-                ref globalMaxSkeletalDepth, 
-                maxDepth, 
-                currentMaxDepth) != currentMaxDepth);
 
             // PASS 2: Bidirectional Limb Classification & Root Discovery
             PartTopologyInfo[] tempPartTopologies = Pass02_AppendageSubCompiler.CompilePartClassifications(
@@ -442,7 +451,35 @@ namespace OverHaulers
             Pass05_CanonicalSortCompiler.CompileTopologyIndices(
                 bodyDef, template, resolvedTypes, parentIndices);
 
+            if (recordTelemetry)
+            {
+                RecordHighWaterTelemetry(template.PartCount, bodyDef.defName ?? "Unknown", maxDepth);
+            }
+
             return template;
+        }
+
+        /// <summary>
+        /// Atomically updates global high-water part count, body name, and skeletal depth together for cached builds.
+        /// </summary>
+        /// <param name="partCount">Compiled body part count.</param>
+        /// <param name="bodyDefName">Species BodyDef defName matching <paramref name="partCount"/>.</param>
+        /// <param name="maxDepth">Maximum skeletal tree depth observed for this body.</param>
+        private static void RecordHighWaterTelemetry(int partCount, string bodyDefName, int maxDepth)
+        {
+            lock (telemetryLock)
+            {
+                if (partCount > globalMaxPartCount)
+                {
+                    Volatile.Write(ref globalMaxPartCount, partCount);
+                    Volatile.Write(ref globalMaxPartBodyDefName, bodyDefName);
+                }
+
+                if (maxDepth > globalMaxSkeletalDepth)
+                {
+                    Volatile.Write(ref globalMaxSkeletalDepth, maxDepth);
+                }
+            }
         }
 
         #endregion

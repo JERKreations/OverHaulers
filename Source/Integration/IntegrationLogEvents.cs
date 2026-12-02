@@ -1,5 +1,3 @@
-using Verse;
-
 namespace OverHaulers
 {
     /// <summary>
@@ -9,6 +7,8 @@ namespace OverHaulers
     /// </summary>
     internal static class IntegrationLogEvents
     {
+        #region 1. HARMONY & STAT ADOPTION EVENTS
+
         /// <summary>Logs the one-time Harmony initialization with the number of engine hooks applied.</summary>
         public static void HarmonyInitialized(double ms, int patchCount) =>
             OHLog.Event("OverHaulers_Event_Integration_HarmonyInitialized",
@@ -27,5 +27,7 @@ namespace OverHaulers
         /// <summary>Logs the recovery of a stale saved presentation preference.</summary>
         public static void StalePreferenceRecovered(string staleKey) =>
             OHLog.Event("OverHaulers_Event_Integration_StalePreferenceRecovered", staleKey);
+
+        #endregion
     }
 }

@@ -11,10 +11,14 @@ namespace OverHaulers
     /// </summary>
     public class PartViewNode
     {
-        #region 1. FIELDS & PROPERTIES
+        #region 1. INSTANCE FIELDS & BACKING STATE
 
         private List<PartViewNode> subParts;
         private List<PartImplantCold> implants;
+
+        #endregion
+
+        #region 2. PROPERTIES & RELEVANCE ACCESSORS
 
         /// <summary>[VIEW-04] The engine BodyPartRecord associated with this visual view node.</summary>
         public BodyPartRecord Record { get; set; }
@@ -33,7 +37,7 @@ namespace OverHaulers
 
         /// <summary>True when the installed replacement directly modifies a modeled capacity.</summary>
         public bool ProstheticAffectsAthletics { get; set; }
-        
+
         /// <summary>[VIEW-04] True if this part is completely missing or destroyed.</summary>
         public bool IsMissing { get; set; }
 
@@ -97,6 +101,7 @@ namespace OverHaulers
 
         public bool HasImplants => implants != null && implants.Count > 0;
 
+        /// <summary>Determines whether this part has any relevant implants affecting athletic capabilities.</summary>
         public bool HasRelevantImplant
         {
             get
@@ -130,34 +135,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. PART RELEVANCE & COLLECTION MANAGEMENT
-
-        /// <summary>Evaluates a replacement's relevance using its own capacity effects.</summary>
-        public bool IsRelevantReplacement(bool affectsAthletics)
-        {
-            return HasProsthetic && !IsNeutralized && (IsStructural || IsCapacitySource || affectsAthletics);
-        }
-
-        /// <summary>
-        /// Adds a sub-part to this part's collection of child sub-parts.
-        /// </summary>
-        /// <param name="sub">The sub-part to be added to this part's collection of child sub-parts.</param>
-        public void AddSubPart(PartViewNode sub)
-        {
-            if (sub == null) return;
-            subParts = subParts ?? new List<PartViewNode>();
-            subParts.Add(sub);
-        }
-
-        /// <summary>Adds a directly installed implant to this part's presentation metadata.</summary>
-        public void AddImplant(PartImplantCold implant)
-        {
-            Implants.Add(implant);
-        }
-
-        #endregion
-
-        #region 3. NODE STATE RECYCLING
+        #region 3. LIFECYCLE & NODE RESET
 
         /// <summary>
         /// Resets the state of this part view node, clearing all cached data and returning it to its default state.
@@ -190,9 +168,42 @@ namespace OverHaulers
             AthleticOffset = 0f;
             HealthOffset = 0f;
             TotalOffset = 0f;
-            
+
             subParts?.Clear();
             implants?.Clear();
+        }
+
+        #endregion
+
+        #region 4. PUBLIC RELEVANCE & COLLECTION MANAGEMENT
+
+        /// <summary>
+        /// Evaluates a replacement's relevance using its own capacity effects.
+        /// </summary>
+        /// <param name="affectsAthletics">Indicates whether the replacement affects athletic capabilities.</param>
+        public bool IsRelevantReplacement(bool affectsAthletics)
+        {
+            return HasProsthetic && !IsNeutralized && (IsStructural || IsCapacitySource || affectsAthletics);
+        }
+
+        /// <summary>
+        /// Adds a sub-part to this part's collection of child sub-parts.
+        /// </summary>
+        /// <param name="sub">The sub-part to be added to this part's collection of child sub-parts.</param>
+        public void AddSubPart(PartViewNode sub)
+        {
+            if (sub == null) return;
+            subParts = subParts ?? new List<PartViewNode>();
+            subParts.Add(sub);
+        }
+
+        /// <summary>
+        /// Adds a directly installed implant to this part's presentation metadata.
+        /// </summary>
+        /// <param name="implant">The implant to be added to this part's presentation metadata.</param>
+        public void AddImplant(PartImplantCold implant)
+        {
+            Implants.Add(implant);
         }
 
         #endregion

@@ -2,19 +2,6 @@
 <LanguageData>
 
   <!-- ========================================================================= -->
-  <!-- [SEC-00] NAVIGATION, PROFILE & GLOBAL ACTIONS                             -->
-  <!-- ========================================================================= -->
-  <OverHaulers_SettingsCategory>Over Haulers</OverHaulers_SettingsCategory>
-  <OverHaulers_ResetDefaults>Reset All Settings</OverHaulers_ResetDefaults>
-  <OverHaulers_Reset>Reset</OverHaulers_Reset>
-  <OverHaulers_None>None</OverHaulers_None>
-
-  <OverHaulers_Tab_Tuning>1. Tuning &amp; Anatomy</OverHaulers_Tab_Tuning>
-  <OverHaulers_Tab_Integration>2. Integration &amp; Compatibility</OverHaulers_Tab_Integration>
-  <OverHaulers_Tab_Accessibility>3. Accessibility &amp; UI</OverHaulers_Tab_Accessibility>
-  <OverHaulers_ToolingDialog_LaunchButton>Dev Panel ▼</OverHaulers_ToolingDialog_LaunchButton>
-
-  <!-- ========================================================================= -->
   <!-- [SEC-01] GLOBAL MODIFIERS & SCALING INTENSITY                             -->
   <!-- ========================================================================= -->
   <OverHaulers_GlobalModifiersHeader>Main Scalar Settings &amp; Safety Floor Clamping</OverHaulers_GlobalModifiersHeader>

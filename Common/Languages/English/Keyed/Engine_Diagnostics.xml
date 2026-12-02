@@ -4,6 +4,8 @@
   <!-- ========================================================================= -->
   <!-- 1. BOOTSTRAP, INTEGRATION & TOOLING CHECKPOINTS                           -->
   <!-- ========================================================================= -->
+  <OverHaulers_Event_Settings_Migrated>Migrated user settings schema from v{0} to v{1}.</OverHaulers_Event_Settings_Migrated>
+  <OverHaulers_Event_Settings_SchemaNewer>Settings file was created by a newer mod schema (v{0} &gt; active v{1}); compatible values were preserved and clamped safely.</OverHaulers_Event_Settings_SchemaNewer>
   <OverHaulers_Event_Integration_StatPresentationBound>Adopted caravan mass capacity stat '{0}' (Owner: {1}, Suffix: '{2}').</OverHaulers_Event_Integration_StatPresentationBound>
   <OverHaulers_Event_Integration_CapacityFactorNeutralized>Neutralized capacity factor '{0}' on adopted stat '{1}'.</OverHaulers_Event_Integration_CapacityFactorNeutralized>
   <OverHaulers_Event_Integration_HarmonyInitialized>Harmony compatibility initialized ({0} ms, one-time): {1} engine hooks applied.</OverHaulers_Event_Integration_HarmonyInitialized>
@@ -28,11 +30,15 @@
   <OverHaulers_Event_Snapshot_Initialized>Snapshot table initialized: Capacity {0} slots (Min: {1}, Max: {2}, Probe window: {3}).</OverHaulers_Event_Snapshot_Initialized>
   <OverHaulers_Event_Snapshot_ScaleEvent>Snapshot table capacity changed: {0} ➔ {1} slots (Before: {2}/{0} occupied, {3}% load).</OverHaulers_Event_Snapshot_ScaleEvent>
   <OverHaulers_Event_Snapshot_Cleared>Snapshot table cleared: Removed {0} entries; capacity restored to {1} slots.</OverHaulers_Event_Snapshot_Cleared>
+
+  <!-- ========================================================================= -->
+  <!-- 5. PRESENTATION CACHE CHECKPOINTS                                         -->
+  <!-- ========================================================================= -->
   <OverHaulers_Log_Presentation_ScaledUp>Presentation model cache dynamically expanded: {0} ➔ {1} slots due to active UI working-set contention ({2} recycles in burst window).</OverHaulers_Log_Presentation_ScaledUp>
   <OverHaulers_Log_Presentation_Flushed>Presentation model cache flushed: Purged {0} cached visual models, restored baseline capacity to {1} slots.</OverHaulers_Log_Presentation_Flushed>
 
   <!-- ========================================================================= -->
-  <!-- 5. ACTIVITY JOURNAL-ONLY HEADERS & BULLETS                                -->
+  <!-- 6. ACTIVITY JOURNAL-ONLY HEADERS & BULLETS                                -->
   <!-- ========================================================================= -->
   <OverHaulers_Journal_BootstrapHeader>ENGINE BOOTSTRAP COMPLETE ({0} ms)</OverHaulers_Journal_BootstrapHeader>
   <OverHaulers_Journal_WorldSessionHeader>WORLD SESSION INITIALIZED</OverHaulers_Journal_WorldSessionHeader>
@@ -45,7 +51,7 @@
   <OverHaulers_Journal_ActivePawnsWarmedUp>Population Warmup: Pre-cached {0} active caravan-capable pawns</OverHaulers_Journal_ActivePawnsWarmedUp>
 
   <!-- ========================================================================= -->
-  <!-- 6. PERFORMANCE TELEMETRY & REPORT BUFFERS                                 -->
+  <!-- 7. PERFORMANCE TELEMETRY & REPORT BUFFERS                                 -->
   <!-- ========================================================================= -->
   <OverHaulers_Log_PerformanceReportHeader>PERFORMANCE &amp; CACHE METRICS REPORT (Last {0} Hours)</OverHaulers_Log_PerformanceReportHeader>
   <OverHaulers_Log_PerformanceReport_Queries>  • Total Registry Queries: {0} (Main Thread: {1} | Background Worker Threads: {2})</OverHaulers_Log_PerformanceReport_Queries>

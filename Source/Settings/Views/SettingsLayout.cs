@@ -84,23 +84,29 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Clears cached manual input text buffers (e.g. on settings reset or tab switch).
+        /// Clears cached manual input text buffers for a single UI window scope (e.g. on section reset or tab switch).
         /// </summary>
-        /// <param name="scopeKey">Optional scope to clear; when null, clears all scopes.</param>
-        public static void ClearInputBuffers(string scopeKey = null)
+        /// <param name="scopeKey">The UI window scope to clear; ignored when null or empty.</param>
+        public static void ClearInputBuffersForScope(string scopeKey)
         {
-            if (string.IsNullOrEmpty(scopeKey))
-            {
-                foreach (var kvp in inputScopes)
-                {
-                    kvp.Value.ActiveInputBuffers.Clear();
-                    kvp.Value.LastFocusedControlName = null;
-                }
-            }
-            else if (inputScopes.TryGetValue(scopeKey, out InputScopeState scope))
+            if (string.IsNullOrEmpty(scopeKey)) return;
+
+            if (inputScopes.TryGetValue(scopeKey, out InputScopeState scope))
             {
                 scope.ActiveInputBuffers.Clear();
                 scope.LastFocusedControlName = null;
+            }
+        }
+
+        /// <summary>
+        /// Clears cached manual input text buffers across every registered UI window scope.
+        /// </summary>
+        public static void ClearAllInputBuffers()
+        {
+            foreach (var kvp in inputScopes)
+            {
+                kvp.Value.ActiveInputBuffers.Clear();
+                kvp.Value.LastFocusedControlName = null;
             }
         }
 
@@ -182,7 +188,7 @@ namespace OverHaulers
                 if (SettingsViewUtilities.DrawButton(resetBtnRect, resetLabel))
                 {
                     resetAction();
-                    ClearInputBuffers(inputScopeKey);
+                    ClearInputBuffersForScope(inputScopeKey);
                     SettingsViewUtilities.OnSettingMutated(mutationScope);
                 }
                 bottom = Math.Max(bottom, resetBtnRect.yMax);
@@ -352,7 +358,7 @@ namespace OverHaulers
         /// <param name="step">The increment step for the slider.</param>
         /// <param name="tooltip">Optional tooltip for the row.</param>
         /// <param name="isInteger">Whether the slider should only allow integer values.</param>
-        /// <param name="mutationScope">The scope of the setting mutation.</param>
+        /// <param name="mutationScope">The scope of the setting mutation; null leaves mutations silent.</param>
         /// <returns>True if the slider value changed, false otherwise.</returns>
         public bool Slider(
             string label,
@@ -362,8 +368,7 @@ namespace OverHaulers
             float step = 0.01f,
             string tooltip = null,
             bool isInteger = false,
-            SettingMutationScope? mutationScope = null,
-            bool notifyOnMutate = true)
+            SettingMutationScope? mutationScope = null)
         {
             string displayLabel = SettingsViewUtilities.LabelWithTooltip(label, tooltip);
             float labelWidth = GetSliderLabelWidth(Width);
@@ -381,7 +386,7 @@ namespace OverHaulers
             // 1. Left Label
             Widgets.Label(labelRect, displayLabel);
 
-            bool changed = DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger, notifyOnMutate, mutationScope);
+            bool changed = DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger, mutationScope);
 
             Y += rowHeight + SettingsViewUtilities.CompactGap;
             return changed;
@@ -458,7 +463,7 @@ namespace OverHaulers
             bool prevGuiState = GUI.enabled;
             if (!enabled) GUI.enabled = false;
 
-            bool valueChanged = DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger: false, notifyOnMutate: true, mutationScope);
+            bool valueChanged = DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger: false, mutationScope);
 
             GUI.enabled = prevGuiState;
             Y += rowHeight + SettingsViewUtilities.CompactGap;
@@ -471,6 +476,85 @@ namespace OverHaulers
 
             return valueChanged;
         }
+
+        /// <summary>
+        /// Renders a compact side-by-side slider and text input unit within an externally positioned Rect.
+        /// Computes slider bar width dynamically from unitRect to support both dual systemic rows and RGB columns.
+        /// </summary>
+        /// <param name="unitRect">The rectangle defining the unit's position and size.</param>
+        /// <param name="tag">The label or tag for the slider unit.</param>
+        /// <param name="value">The current value of the slider and text input.</param>
+        /// <param name="min">The minimum allowed value.</param>
+        /// <param name="max">The maximum allowed value.</param>
+        /// <param name="step">The increment step for the slider.</param>
+        /// <param name="mutationScope">The scope of the setting mutation; null leaves mutations silent.</param>
+        /// <returns>True if the value was changed, false otherwise.</returns>
+        public bool DrawSliderInputUnit(
+            Rect unitRect,
+            string tag,
+            ref float value,
+            float min,
+            float max,
+            float step = 0.01f,
+            SettingMutationScope? mutationScope = null)
+        {
+            float tagWidth = SliderTagWidth;
+            float inputWidth = FixedInputWidth;
+            float sliderWidth = Math.Max(60f, unitRect.width - tagWidth - inputWidth - (ControlGap * 2f));
+
+            Rect tagRect = new Rect(unitRect.x, unitRect.y + 2f, tagWidth, 22f);
+            Widgets.Label(tagRect, tag);
+
+            Rect sliderRect = new Rect(tagRect.xMax + ControlGap, unitRect.y + 1f, sliderWidth, 24f);
+            Rect textRect = new Rect(sliderRect.xMax + ControlGap, unitRect.y + 1f, inputWidth, 22f);
+
+            return DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger: false, mutationScope);
+        }
+
+        #endregion
+
+        #region 8. BUTTONS & ACTIONS
+
+        /// <summary>
+        /// Draws a button with the specified label and layout constraints.
+        /// </summary>
+        /// <param name="label">The text label of the button.</param>
+        /// <param name="minWidth">The minimum width of the button.</param>
+        /// <param name="minHeight">The minimum height of the button.</param>
+        /// <param name="maxWidth">The maximum width of the button.</param>
+        /// <param name="fixedWidth">The fixed width of the button, if specified.</param>
+        /// <param name="fixedHeight">The fixed height of the button, if specified.</param>
+        /// <param name="maxHeight">The maximum height of the button.</param>
+        /// <returns>True if the button was clicked; otherwise, false.</returns>
+        public bool Button(string label, float minWidth = 0f, float minHeight = DefaultButtonHeight,
+            float? maxWidth = null, float? fixedWidth = null, float? fixedHeight = null, float? maxHeight = null)
+        {
+            Vector2 size = SettingsViewUtilities.ButtonSize(label, Width, minWidth, minHeight, maxWidth, fixedWidth, fixedHeight, maxHeight);
+            Rect btnRect = new Rect(X, Y, size.x, size.y);
+            Y += size.y + SettingsViewUtilities.ControlGap;
+            return SettingsViewUtilities.DrawButton(btnRect, label);
+        }
+
+        /// <summary>
+        /// Draws a button using a localized label key. The label is retrieved from the cache.
+        /// </summary>
+        /// <param name="labelKey">The key for the localized label text.</param>
+        /// <param name="minWidth">The minimum width of the button.</param>
+        /// <param name="minHeight">The minimum height of the button.</param>
+        /// <param name="maxWidth">The maximum width of the button.</param>
+        /// <param name="fixedWidth">The fixed width of the button, if specified.</param>
+        /// <param name="fixedHeight">The fixed height of the button, if specified.</param>
+        /// <param name="maxHeight">The maximum height of the button.</param>
+        /// <returns>True if the button was clicked; otherwise, false.</returns>
+        public bool ButtonKey(string labelKey, float minWidth = 0f, float minHeight = DefaultButtonHeight,
+            float? maxWidth = null, float? fixedWidth = null, float? fixedHeight = null, float? maxHeight = null)
+        {
+            return Button(SettingsViewUtilities.CachedText(labelKey), minWidth, minHeight, maxWidth, fixedWidth, fixedHeight, maxHeight);
+        }
+
+        #endregion
+
+        #region 9. PRIVATE SLIDER HELPERS
 
         /// <summary>
         /// Computes the width of the label area for a slider row based on the total row width.
@@ -501,42 +585,6 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Renders a compact side-by-side slider and text input unit within an externally positioned Rect.
-        /// Computes slider bar width dynamically from unitRect to support both dual systemic rows and RGB columns.
-        /// </summary>
-        /// <param name="unitRect">The rectangle defining the unit's position and size.</param>
-        /// <param name="tag">The label or tag for the slider unit.</param>
-        /// <param name="value">The current value of the slider and text input.</param>
-        /// <param name="min">The minimum allowed value.</param>
-        /// <param name="max">The maximum allowed value.</param>
-        /// <param name="step">The increment step for the slider.</param>
-        /// <param name="notifyOnMutate">Whether to notify on value change.</param>
-        /// <param name="mutationScope">The scope of the setting mutation.</param>
-        /// <returns>True if the value was changed, false otherwise.</returns>
-        public bool DrawSliderInputUnit(
-            Rect unitRect,
-            string tag,
-            ref float value,
-            float min,
-            float max,
-            float step = 0.01f,
-            bool notifyOnMutate = true,
-            SettingMutationScope? mutationScope = null)
-        {
-            float tagWidth = SliderTagWidth;
-            float inputWidth = FixedInputWidth;
-            float sliderWidth = Math.Max(60f, unitRect.width - tagWidth - inputWidth - (ControlGap * 2f));
-
-            Rect tagRect = new Rect(unitRect.x, unitRect.y + 2f, tagWidth, 22f);
-            Widgets.Label(tagRect, tag);
-
-            Rect sliderRect = new Rect(tagRect.xMax + ControlGap, unitRect.y + 1f, sliderWidth, 24f);
-            Rect textRect = new Rect(sliderRect.xMax + ControlGap, unitRect.y + 1f, inputWidth, 22f);
-
-            return DrawAtomicSliderWithInput(sliderRect, textRect, ref value, min, max, step, isInteger: false, notifyOnMutate, mutationScope);
-        }
-
-        /// <summary>
         /// Draws a slider with an accompanying text input field, handling both user interactions and value rounding.
         /// </summary>
         /// <param name="sliderRect">The rectangle defining the slider's position and size.</param>
@@ -546,8 +594,7 @@ namespace OverHaulers
         /// <param name="max">The maximum allowed value.</param>
         /// <param name="step">The increment step for the slider.</param>
         /// <param name="isInteger">Whether the value should be treated as an integer.</param>
-        /// <param name="notifyOnMutate">Whether to notify on value change.</param>
-        /// <param name="mutationScope">The scope of the setting mutation.</param>
+        /// <param name="mutationScope">The scope of the setting mutation; null leaves mutations silent.</param>
         /// <returns>True if the value was changed, false otherwise.</returns>
         private static bool DrawAtomicSliderWithInput(
             Rect sliderRect,
@@ -557,7 +604,6 @@ namespace OverHaulers
             float max,
             float step,
             bool isInteger,
-            bool notifyOnMutate,
             SettingMutationScope? mutationScope)
         {
             float originalValue = value;
@@ -638,10 +684,7 @@ namespace OverHaulers
 
             if (valueChanged && Math.Abs(originalValue - value) > 0.0001f)
             {
-                if (notifyOnMutate)
-                {
-                    SettingsViewUtilities.OnSettingMutated(mutationScope);
-                }
+                SettingsViewUtilities.OnSettingMutated(mutationScope);
                 return true;
             }
 
@@ -692,47 +735,6 @@ namespace OverHaulers
                 ? (float)Math.Round(clamped, MidpointRounding.ToEven)
                 : (float)Math.Round(clamped, 2, MidpointRounding.ToEven);
             return true;
-        }
-
-        #endregion
-
-        #region 8. BUTTONS & ACTIONS
-
-        /// <summary>
-        /// Draws a button with the specified label and layout constraints.
-        /// </summary>
-        /// <param name="label">The text label of the button.</param>
-        /// <param name="minWidth">The minimum width of the button.</param>
-        /// <param name="minHeight">The minimum height of the button.</param>
-        /// <param name="maxWidth">The maximum width of the button.</param>
-        /// <param name="fixedWidth">The fixed width of the button, if specified.</param>
-        /// <param name="fixedHeight">The fixed height of the button, if specified.</param>
-        /// <param name="maxHeight">The maximum height of the button.</param>
-        /// <returns>True if the button was clicked; otherwise, false.</returns>
-        public bool Button(string label, float minWidth = 0f, float minHeight = DefaultButtonHeight,
-            float? maxWidth = null, float? fixedWidth = null, float? fixedHeight = null, float? maxHeight = null)
-        {
-            Vector2 size = SettingsViewUtilities.ButtonSize(label, Width, minWidth, minHeight, maxWidth, fixedWidth, fixedHeight, maxHeight);
-            Rect btnRect = new Rect(X, Y, size.x, size.y);
-            Y += size.y + SettingsViewUtilities.ControlGap;
-            return SettingsViewUtilities.DrawButton(btnRect, label);
-        }
-
-        /// <summary>
-        /// Draws a button using a localized label key. The label is retrieved from the cache.
-        /// </summary>
-        /// <param name="labelKey">The key for the localized label text.</param>
-        /// <param name="minWidth">The minimum width of the button.</param>
-        /// <param name="minHeight">The minimum height of the button.</param>
-        /// <param name="maxWidth">The maximum width of the button.</param>
-        /// <param name="fixedWidth">The fixed width of the button, if specified.</param>
-        /// <param name="fixedHeight">The fixed height of the button, if specified.</param>
-        /// <param name="maxHeight">The maximum height of the button.</param>
-        /// <returns>True if the button was clicked; otherwise, false.</returns>
-        public bool ButtonKey(string labelKey, float minWidth = 0f, float minHeight = DefaultButtonHeight,
-            float? maxWidth = null, float? fixedWidth = null, float? fixedHeight = null, float? maxHeight = null)
-        {
-            return Button(SettingsViewUtilities.CachedText(labelKey), minWidth, minHeight, maxWidth, fixedWidth, fixedHeight, maxHeight);
         }
 
         #endregion

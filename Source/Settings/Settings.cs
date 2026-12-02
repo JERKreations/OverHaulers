@@ -43,9 +43,19 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. [SEC-00] NAVIGATION & FIRST-LAUNCH STATE
+        #region 3. [SEC-00] NAVIGATION, SCHEMA VERSIONING & FIRST-LAUNCH STATE
+
+        public const int LegacySettingsVersion = 0;
+        public const int LegacySettingsSubVersion = 0;
+        public const int CurrentSettingsVersion = 1;
+        public const int CurrentSettingsSubVersion = 0;
+
+        public int settingsVersion = CurrentSettingsVersion;
+        public int settingsSubVersion = CurrentSettingsSubVersion;
 
         public SettingsTab activeTab = SettingsTab.Tuning;
+
+        private PendingSchemaNotice pendingSchemaNotice;
 
         #endregion
 
@@ -129,10 +139,11 @@ namespace OverHaulers
             MassCapacitySolver.UpdateConfiguration(ToSolverConfiguration());
             PawnDataRegistry.UpdateConfiguration(ToRuntimeConfiguration());
             ReportFormatter.SetPalette(colorHealthy, colorCritical, colorBoosted, verboseBreakdown);
-            ReportFormatter.SetProstheticPalette(prostheticColorOverride,
-                customProstheticPalette ? prostheticColorCritical : colorCritical,
-                customProstheticPalette ? prostheticColorHealthy : colorHealthy,
-                customProstheticPalette ? prostheticColorBoosted : colorBoosted);
+            ReportFormatter.SetProstheticPalette(
+                prostheticColorOverride,
+                prostheticColorCritical,
+                prostheticColorHealthy,
+                prostheticColorBoosted);
             InfoCardOverlay.SetIconScale(iconScalePercent);
             IntegrationPipeline.SetPreferredPresentationKey(selectedPresentationKey);
             IntegrationPipeline.SetCustomCilNeutralizedFactors(useCustomCilNeutralization ? cilNeutralizedFactors : null);
@@ -172,6 +183,20 @@ namespace OverHaulers
         {
             base.ExposeData();
 
+            if (Scribe.mode == LoadSaveMode.LoadingVars)
+            {
+                pendingSchemaNotice = default(PendingSchemaNotice);
+                settingsVersion = LegacySettingsVersion;
+                settingsSubVersion = LegacySettingsSubVersion;
+            }
+            else if (Scribe.mode == LoadSaveMode.Saving)
+            {
+                settingsVersion = CurrentSettingsVersion;
+                settingsSubVersion = CurrentSettingsSubVersion;
+            }
+
+            Scribe_Values.Look(ref settingsVersion, "settingsVersion", LegacySettingsVersion, forceSave: true);
+            Scribe_Values.Look(ref settingsSubVersion, "settingsSubVersion", LegacySettingsSubVersion, forceSave: true);
             Scribe_Values.Look(ref activeTab, "activeTab", SettingsTab.Tuning);
 
             ExposeBasic();
@@ -181,10 +206,11 @@ namespace OverHaulers
             ExposeIntegration();
             ExposeDiagnostics();
 
-            // Values are fully populated at this point when loading; guard against hand-edited or corrupted settings files and ensure
-            // the configuration is pushed to the core systems.
+            // Values are fully populated at this point when loading; execute version migrations,
+            // sanitize against out-of-range/corrupt values, and push downward to Core and Presentation.
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
+                EvaluateSchemaState();
                 SanitizeLoadedValues();
                 PushConfigurationToCore();
             }

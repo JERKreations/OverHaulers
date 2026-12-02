@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace OverHaulers
 {
     /// <summary>
-    /// [CACHE-02] THREAD-STATIC WORKSPACE POOL
+    /// [CACHE-04] THREAD-STATIC WORKSPACE POOL
     /// Provides thread-local scratchpad reuse; initialization, buffer growth and pool-depth overflow can allocate.
     /// Replaces complex pooling arrays with high-speed ThreadStatic buffers, guarded against memory leaks.
     /// Resides under Source/Core/Workspaces/.
@@ -108,7 +108,7 @@ namespace OverHaulers
                     AnatomicalWorkspace ws = threadWorkspaces[i];
                     if (ws == null)
                     {
-                        int fallbackCapacity = Math.Max(AnatomicalWorkspace.DefaultWorkspaceCapacity, TopologyLayoutCompiler.globalMaxPartCount);
+                        int fallbackCapacity = Math.Max(AnatomicalWorkspace.DefaultWorkspaceCapacity, TopologyLayoutCompiler.GlobalMaxPartCount);
                         ws = new AnatomicalWorkspace(fallbackCapacity);
                         threadWorkspaces[i] = ws;
 
@@ -133,7 +133,7 @@ namespace OverHaulers
             OHLog.Warn("Solver.WorkspacePool", null, 
                 $"Workspace pool depth exceeded ({MaxWorkspacePoolDepth}). Allocated unpooled fallback workspace.");
 
-            int capacity = Math.Max(AnatomicalWorkspace.DefaultWorkspaceCapacity, TopologyLayoutCompiler.globalMaxPartCount);
+            int capacity = Math.Max(AnatomicalWorkspace.DefaultWorkspaceCapacity, TopologyLayoutCompiler.GlobalMaxPartCount);
             AnatomicalWorkspace unpooledWs = new AnatomicalWorkspace(capacity);
             unpooledWs.ActiveLeaseSlot = -1;
             unpooledWs.IsLeased = true;

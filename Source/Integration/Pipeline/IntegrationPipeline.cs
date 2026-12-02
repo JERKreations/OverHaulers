@@ -56,7 +56,7 @@ namespace OverHaulers
     /// </summary>
     public static class IntegrationPipeline
     {
-        #region 1. CONSTANTS & ACTIVE PRESENTATION BINDING
+        #region 1. CONSTANTS & STATIC BACKING STATE
 
         /// <summary>The presentation key indicating how the mass capacity stat should be displayed.</summary>
         public const string PresentationKeyAuto = "AUTO";
@@ -82,6 +82,9 @@ namespace OverHaulers
             "BloodPumping"
         };
 
+        /// <summary>Keywords used to identify relevant mass capacity stats in external mods.</summary>
+        private static readonly string[] StatKeywords = { "mass", "weight", "capacity", "caravan", "carry", "load", "pack" };
+
         /// <summary>The currently active mass capacity StatDef adopted for presentation and inspection.</summary>
         private static StatDef activeMassCapacityStat;
 
@@ -97,9 +100,6 @@ namespace OverHaulers
         /// <summary>Indicates whether the integration pipeline has been initialized.</summary>
         private static bool isInitialized = false;
 
-        /// <summary>Keywords used to identify relevant mass capacity stats in external mods.</summary>
-        private static readonly string[] StatKeywords = { "mass", "weight", "capacity", "caravan", "carry", "load", "pack" };
-
         /// <summary>The currently preferred presentation key for mass capacity display.</summary>
         private static string preferredPresentationKey = PresentationKeyAuto;
 
@@ -108,6 +108,10 @@ namespace OverHaulers
 
         /// <summary>When true, a CIL-adopted foreign stat represents an additive delta (base 0) rather than full capacity.</summary>
         private static bool preferredCilAdditiveBonus = false;
+
+        #endregion
+
+        #region 2. EVENTS & ENCAPSULATED PROPERTIES
 
         /// <summary>Raised when a stale preference is reset to automatic; carries the replacement key so the owner can persist it.</summary>
         public static event Action<string> PreferredPresentationKeyReset;
@@ -179,7 +183,9 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. PRESENTATION BINDING & RE-BINDING
+        #region 3. PUBLIC PRESENTATION, PROFILE & DISCOVERY API
+
+        #region 3A. Presentation Configuration & Initialization
 
         /// <summary>
         /// Receives the player's presentation preference from the Settings layer (pushed downward, never pulled).
@@ -227,6 +233,56 @@ namespace OverHaulers
         public static void SetCilAdditiveBonusMode(bool isAdditiveBonus)
         {
             preferredCilAdditiveBonus = isAdditiveBonus;
+        }
+
+        /// <summary>
+        /// Initializes stat presentation and deduplication based on user preferences and detected external mods.
+        /// </summary>
+        /// <param name="harmony">The Harmony instance used if additional inspection or patching is needed.</param>
+        public static void Initialize(Harmony harmony)
+        {
+            if (isInitialized) return;
+
+            string localizedSuffix = " " + "kg".Translate();
+            string key = preferredPresentationKey;
+
+            // PATH A: EXPLICIT PLAYER OVERRIDES (Highest Authority)
+            if (key == PresentationKeyNative)
+            {
+                BindNativePresentation(localizedSuffix);
+            }
+            else if (key.StartsWith(PresentationKeyXmlPrefix))
+            {
+                string defName = key.Substring(PresentationKeyXmlPrefix.Length);
+                if (TryResolveXmlProfileByDefName(defName, out MassCapacityStatProfileDef profile, out StatDef targetStat))
+                {
+                    AdoptForeignStatPresentation(profile.label ?? profile.defName, targetStat, localizedSuffix, profile);
+                }
+                else
+                {
+                    RecoverStalePreference(key);
+                    ResolveAutoPresentation(localizedSuffix);
+                }
+            }
+            else if (key.StartsWith(PresentationKeyCilPrefix))
+            {
+                if (TryResolveCilLockedStat(key, out string owner, out StatDef targetStat))
+                {
+                    AdoptForeignStatPresentation(owner, targetStat, localizedSuffix);
+                }
+                else
+                {
+                    RecoverStalePreference(key);
+                    ResolveAutoPresentation(localizedSuffix);
+                }
+            }
+            // PATH B: AUTOMATIC STAT ADOPTION (Recommended Default)
+            else
+            {
+                ResolveAutoPresentation(localizedSuffix);
+            }
+
+            isInitialized = true;
         }
 
         /// <summary>
@@ -285,63 +341,137 @@ namespace OverHaulers
             PawnDataRegistry.ClearAllCaches();
         }
 
+        #endregion
+
+        #region 3B. XML Profile Resolution & CIL Discovery
+
         /// <summary>
-        /// Initializes stat presentation and deduplication based on user preferences and detected external mods.
+        /// Attempts to resolve the highest priority active XML profile based on available <see cref="MassCapacityStatProfileDef"/> definitions.
         /// </summary>
-        /// <param name="harmony">The Harmony instance used if additional inspection or patching is needed.</param>
-        public static void Initialize(Harmony harmony)
+        /// <param name="profile">Outputs the highest-priority active profile definition, or null if none is active.</param>
+        /// <param name="stat">Outputs the resolved StatDef associated with the profile, or null if none is active.</param>
+        /// <returns>True if a valid XML profile is found and resolved; otherwise, false.</returns>
+        public static bool TryResolveHighestPriorityXmlProfile(out MassCapacityStatProfileDef profile, out StatDef stat)
         {
-            if (isInitialized) return;
+            profile = null;
+            stat = null;
+            List<MassCapacityStatProfileDef> allXmlProfiles = DefDatabase<MassCapacityStatProfileDef>.AllDefsListForReading;
+            if (allXmlProfiles == null || allXmlProfiles.Count == 0) return false;
 
-            string localizedSuffix = " " + "kg".Translate();
-            string key = preferredPresentationKey;
+            List<MassCapacityStatProfileDef> sortedProfiles = new List<MassCapacityStatProfileDef>(allXmlProfiles);
+            sortedProfiles.Sort((a, b) => b.priority.CompareTo(a.priority));
 
-            // -------------------------------------------------------------------------
-            // PATH A: EXPLICIT PLAYER OVERRIDES (Highest Authority)
-            // -------------------------------------------------------------------------
-
-            // Case 1: Player Forced Native Standalone Card
-            if (key == PresentationKeyNative)
+            for (int i = 0; i < sortedProfiles.Count; i++)
             {
-                BindNativePresentation(localizedSuffix);
-            }
-            // Case 2: Player Locked an XML Declared Stat Profile
-            else if (key.StartsWith(PresentationKeyXmlPrefix))
-            {
-                string defName = key.Substring(PresentationKeyXmlPrefix.Length);
-                if (TryResolveXmlProfileByDefName(defName, out MassCapacityStatProfileDef profile, out StatDef targetStat))
+                if (sortedProfiles[i].IsValidAndActive(out StatDef resolved))
                 {
-                    AdoptForeignStatPresentation(profile.label ?? profile.defName, targetStat, localizedSuffix, profile);
-                }
-                else
-                {
-                    RecoverStalePreference(key);
-                    ResolveAutoPresentation(localizedSuffix);
+                    profile = sortedProfiles[i];
+                    stat = resolved;
+                    return true;
                 }
             }
-            // Case 3: Player Locked a CIL Discovered Stat
-            else if (key.StartsWith(PresentationKeyCilPrefix))
-            {
-                if (TryResolveCilLockedStat(key, out string owner, out StatDef targetStat))
-                {
-                    AdoptForeignStatPresentation(owner, targetStat, localizedSuffix);
-                }
-                else
-                {
-                    RecoverStalePreference(key);
-                    ResolveAutoPresentation(localizedSuffix);
-                }
-            }
-            // -------------------------------------------------------------------------
-            // PATH B: AUTOMATIC STAT ADOPTION (Recommended Default)
-            // -------------------------------------------------------------------------
-            else
-            {
-                ResolveAutoPresentation(localizedSuffix);
-            }
 
-            isInitialized = true;
+            return false;
         }
+
+        /// <summary>
+        /// Attempts to resolve an active XML profile by its <c>defName</c>.
+        /// </summary>
+        /// <param name="defName">The name of the profile definition to resolve.</param>
+        /// <param name="profile">Outputs the matching active profile definition, or null.</param>
+        /// <param name="stat">Outputs the resolved StatDef associated with the profile, or null.</param>
+        /// <returns>True if a valid XML profile is found and resolved; otherwise, false.</returns>
+        public static bool TryResolveXmlProfileByDefName(string defName, out MassCapacityStatProfileDef profile, out StatDef stat)
+        {
+            profile = null;
+            stat = null;
+            MassCapacityStatProfileDef def = DefDatabase<MassCapacityStatProfileDef>.GetNamedSilentFail(defName);
+            if (def != null && def.IsValidAndActive(out StatDef resolved))
+            {
+                profile = def;
+                stat = resolved;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Triggers a manual scan for external patches if it hasn't been done in the current session.
+        /// This ensures that any CIL modifications by external patches are discovered and processed.
+        /// </summary>
+        public static void TriggerManualScan()
+        {
+            if (HasScannedThisSession) return;
+            EnsurePatchesInspected();
+        }
+
+        /// <summary>
+        /// Ensures that external patches are inspected and processed if it hasn't been done in the current session.
+        /// </summary>
+        public static void EnsurePatchesInspected()
+        {
+            if (HasScannedThisSession) return;
+            InspectExternalPatches();
+            HasScannedThisSession = true;
+        }
+
+        /// <summary>
+        /// Inspects and processes external Harmony patches applied to MassUtility.Capacity.
+        /// </summary>
+        public static void InspectExternalPatches()
+        {
+            DiscoveredPatches.Clear();
+
+            var targetMethod = AccessTools.Method(typeof(MassUtility), nameof(MassUtility.Capacity));
+            if (targetMethod == null) return;
+
+            Patches patchInfo = Harmony.GetPatchInfo(targetMethod);
+            if (patchInfo == null) return;
+
+            Dictionary<string, DiscoveredPatchInfo> map = new Dictionary<string, DiscoveredPatchInfo>();
+
+            ProcessPatchList(patchInfo.Transpilers, "Transpiler", map);
+            ProcessPatchList(patchInfo.Prefixes, "Prefix", map);
+            ProcessPatchList(patchInfo.Postfixes, "Postfix", map);
+
+            foreach (var kvp in map)
+            {
+                DiscoveredPatches.Add(kvp.Value);
+            }
+
+            HasScannedThisSession = true;
+        }
+
+        /// <summary>
+        /// Ascertains all valid active <see cref="PawnCapacityFactor"/> entries attached to <paramref name="stat"/>,
+        /// including factors temporarily neutralized into <see cref="cachedRemovedCapacityFactors"/> when <paramref name="stat"/>
+        /// is the currently adopted stat.
+        /// </summary>
+        public static void PopulateAscertainedCapacityFactors(StatDef stat, List<AscertainedCapacityFactor> results)
+        {
+            if (results == null) return;
+            results.Clear();
+            if (stat == null) return;
+
+            CollectAscertainedFactorsFromList(stat.capacityFactors, results);
+
+            if (stat == ActiveMassCapacityStat && IsForeignStatAdopted && cachedRemovedCapacityFactors != null)
+            {
+                CollectAscertainedFactorsFromList(cachedRemovedCapacityFactors, results);
+            }
+
+            results.Sort((a, b) =>
+            {
+                int overlapCmp = b.OverlapsOverHaulers.CompareTo(a.OverlapsOverHaulers);
+                return overlapCmp != 0 ? overlapCmp : string.Compare(a.DefName, b.DefName, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        #endregion
+
+        #endregion
+
+        #region 4. PRIVATE PRESENTATION BINDING & CLEANUP
 
         /// <summary>
         /// Activates native OverHaulers_CaravanMassCapacity as the active inspectable stat on pawns.
@@ -435,14 +565,14 @@ namespace OverHaulers
             // Rescue labels if the foreign stat is missing them (Primary: Native Def SSOT -> Secondary: Keyed Fallback)
             if (string.IsNullOrEmpty(foreignStat.label))
             {
-                foreignStat.label = !string.IsNullOrEmpty(nativeStat?.label) 
-                    ? nativeStat.label 
+                foreignStat.label = !string.IsNullOrEmpty(nativeStat?.label)
+                    ? nativeStat.label
                     : "OverHaulers_StatLabel_Fallback".Translate().ToString();
             }
             if (string.IsNullOrEmpty(foreignStat.description))
             {
-                foreignStat.description = !string.IsNullOrEmpty(nativeStat?.description) 
-                    ? nativeStat.description 
+                foreignStat.description = !string.IsNullOrEmpty(nativeStat?.description)
+                    ? nativeStat.description
                     : "OverHaulers_StatDesc_Fallback".Translate().ToString();
             }
 
@@ -479,16 +609,12 @@ namespace OverHaulers
         /// <param name="localizedSuffix">The localized suffix used for unit display.</param>
         private static void ResolveAutoPresentation(string localizedSuffix)
         {
-            // Tier 1: Declarative XML Profiles (High-Speed O(1) Matching, 100% verified safety)
             if (TryResolveHighestPriorityXmlProfile(out MassCapacityStatProfileDef profile, out StatDef xmlStat))
             {
                 AdoptForeignStatPresentation(profile.label ?? profile.defName, xmlStat, localizedSuffix, profile);
                 return;
             }
 
-            // Tier 2: Pure Vanilla Standalone Default
-            // Dynamic CIL scanning is strictly quarantined to on-demand player activation in Mod Settings
-            // to prevent unvetted third-party patches from hijacking presentation or causing .cctor landmines on boot.
             BindNativePresentation(localizedSuffix);
         }
 
@@ -561,61 +687,6 @@ namespace OverHaulers
             PreferredPresentationKeyReset?.Invoke(PresentationKeyAuto);
         }
 
-        #endregion
-
-        #region 3. DECLARATIVE XML PROFILE RESOLUTION
-
-        /// <summary>
-        /// Attempts to resolve the highest priority active XML profile based on available <see cref="MassCapacityStatProfileDef"/> definitions.
-        /// </summary>
-        /// <param name="profile">Outputs the highest-priority active profile definition, or null if none is active.</param>
-        /// <param name="stat">Outputs the resolved StatDef associated with the profile, or null if none is active.</param>
-        /// <returns>True if a valid XML profile is found and resolved; otherwise, false.</returns>
-        public static bool TryResolveHighestPriorityXmlProfile(out MassCapacityStatProfileDef profile, out StatDef stat)
-        {
-            profile = null;
-            stat = null;
-            List<MassCapacityStatProfileDef> allXmlProfiles = DefDatabase<MassCapacityStatProfileDef>.AllDefsListForReading;
-            if (allXmlProfiles == null || allXmlProfiles.Count == 0) return false;
-
-            List<MassCapacityStatProfileDef> sortedProfiles = new List<MassCapacityStatProfileDef>(allXmlProfiles);
-            sortedProfiles.Sort((a, b) => b.priority.CompareTo(a.priority));
-
-            // Iterate through the sorted profiles and attempt to resolve the highest priority valid profile.
-            for (int i = 0; i < sortedProfiles.Count; i++)
-            {
-                if (sortedProfiles[i].IsValidAndActive(out StatDef resolved))
-                {
-                    profile = sortedProfiles[i];
-                    stat = resolved;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Attempts to resolve an active XML profile by its <c>defName</c>.
-        /// </summary>
-        /// <param name="defName">The name of the profile definition to resolve.</param>
-        /// <param name="profile">Outputs the matching active profile definition, or null.</param>
-        /// <param name="stat">Outputs the resolved StatDef associated with the profile, or null.</param>
-        /// <returns>True if a valid XML profile is found and resolved; otherwise, false.</returns>
-        public static bool TryResolveXmlProfileByDefName(string defName, out MassCapacityStatProfileDef profile, out StatDef stat)
-        {
-            profile = null;
-            stat = null;
-            MassCapacityStatProfileDef def = DefDatabase<MassCapacityStatProfileDef>.GetNamedSilentFail(defName);
-            if (def != null && def.IsValidAndActive(out StatDef resolved))
-            {
-                profile = def;
-                stat = resolved;
-                return true;
-            }
-            return false;
-        }
-
         /// <summary>
         /// Attempts to resolve a CIL-locked stat key ("CIL:Owner:StatDefName"), tolerating colons inside third-party Harmony owner IDs.
         /// </summary>
@@ -646,54 +717,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 4. DYNAMIC CIL BYTECODE DISCOVERY ENGINE
-
-        /// <summary>
-        /// Triggers a manual scan for external patches if it hasn't been done in the current session.
-        /// This ensures that any CIL modifications by external patches are discovered and processed.
-        /// </summary>
-        public static void TriggerManualScan()
-        {
-            if (HasScannedThisSession) return;
-            EnsurePatchesInspected();
-        }
-
-        /// <summary>
-        /// Ensures that external patches are inspected and processed if it hasn't been done in the current session.
-        /// </summary>
-        public static void EnsurePatchesInspected()
-        {
-            if (HasScannedThisSession) return;
-            InspectExternalPatches();
-            HasScannedThisSession = true;
-        }
-
-        /// <summary>
-        /// Inspects and processes external Harmony patches applied to MassUtility.Capacity.
-        /// </summary>
-        public static void InspectExternalPatches()
-        {
-            DiscoveredPatches.Clear();
-
-            var targetMethod = AccessTools.Method(typeof(MassUtility), nameof(MassUtility.Capacity));
-            if (targetMethod == null) return;
-
-            Patches patchInfo = Harmony.GetPatchInfo(targetMethod);
-            if (patchInfo == null) return;
-
-            Dictionary<string, DiscoveredPatchInfo> map = new Dictionary<string, DiscoveredPatchInfo>();
-
-            ProcessPatchList(patchInfo.Transpilers, "Transpiler", map);
-            ProcessPatchList(patchInfo.Prefixes, "Prefix", map);
-            ProcessPatchList(patchInfo.Postfixes, "Postfix", map);
-
-            foreach (var kvp in map)
-            {
-                DiscoveredPatches.Add(kvp.Value);
-            }
-
-            HasScannedThisSession = true;
-        }
+        #region 5. [INT-NEUT-02] PRIVATE CIL DISCOVERY & FACTOR NEUTRALIZATION
 
         /// <summary>
         /// Processes a list of patches of a specific type (Transpiler, Prefix, Postfix) and merges discovered candidate stats per patch owner.
@@ -707,10 +731,8 @@ namespace OverHaulers
 
             foreach (var p in patches)
             {
-                // Skip patches that have no owner or belong to the current mod itself.
                 if (string.IsNullOrEmpty(p.owner) || p.owner == "com.overhaulers.mod") continue;
 
-                // Create owner record from highest-priority patch type first, then merge candidates across all patches for that owner.
                 if (!map.TryGetValue(p.owner, out var info))
                 {
                     info = new DiscoveredPatchInfo
@@ -739,7 +761,6 @@ namespace OverHaulers
 
             InspectMethodCilForStats(patch.PatchMethod, candidates);
 
-            // Inspect the assembly containing the patch method for additional StatDef instances.
             Assembly patchAssembly = patch.PatchMethod.DeclaringType?.Assembly;
             if (patchAssembly != null)
             {
@@ -752,7 +773,7 @@ namespace OverHaulers
 
         /// <summary>
         /// Inspects the CIL instructions of the specified method to identify references to StatDef fields and adds them to the list
-        ///  of candidate stats.
+        /// of candidate stats.
         /// Fully shielded against .cctor static constructor poisoning, DynamicMethods, and missing method bodies.
         /// </summary>
         /// <param name="method">The method whose CIL instructions are to be inspected.</param>
@@ -763,7 +784,6 @@ namespace OverHaulers
 
             try
             {
-                // Check if this method is an iterator state machine transpiler (yield return)
                 InspectTranspilerStateMachineIfPresent(method, candidates);
 
                 List<CodeInstruction> instructions = PatchProcessor.GetCurrentInstructions(method);
@@ -774,19 +794,10 @@ namespace OverHaulers
                     CodeInstruction instr = instructions[i];
                     if (instr?.operand == null) continue;
 
-                    // Case 1: Static Field reference (e.g. ldsfld StatDefOf.CarryingCapacity)
                     if (instr.operand is FieldInfo fieldInfo && fieldInfo.IsStatic && typeof(StatDef).IsAssignableFrom(fieldInfo.FieldType))
                     {
                         StatDef resolvedStat = null;
 
-                        // COMPATIBILITY SHIELD (.cctor STATIC CONSTRUCTOR LANDMINE):
-                        // In RimWorld, invoking fieldInfo.GetValue(null) on an uninitialized foreign class forces
-                        // the CLR/Mono runtime to execute its static constructor (.cctor). If that foreign class
-                        // expects uninitialized game state, it throws an unhandled exception, permanently poisoning
-                        // the type for the lifetime of the process.
-                        //
-                        // Strategy: Resolve strictly by field name from DefDatabase<StatDef>.
-                        // If unresolved, only read via reflection if the type has NO static constructor (TypeInitializer == null).
                         if (!string.IsNullOrEmpty(fieldInfo.Name))
                         {
                             resolvedStat = DefDatabase<StatDef>.GetNamedSilentFail(fieldInfo.Name);
@@ -806,12 +817,10 @@ namespace OverHaulers
 
                         AddCandidateIfValid(resolvedStat, candidates);
                     }
-                    // Case 2: String operand representing a StatDef defName (e.g. ldstr "CaravanMassCapacity")
                     else if (instr.operand is string strOperand && !string.IsNullOrEmpty(strOperand))
                     {
                         AddCandidateIfValid(DefDatabase<StatDef>.GetNamedSilentFail(strOperand), candidates);
                     }
-                    // Case 3: Direct StatDef object reference
                     else if (instr.operand is StatDef statDef)
                     {
                         AddCandidateIfValid(statDef, candidates);
@@ -835,14 +844,12 @@ namespace OverHaulers
         {
             if (method == null || method.IsAbstract) return false;
 
-            // Shield against DynamicMethod without metadata tokens
             if (method.DeclaringType == null) return false;
             string typeName = method.GetType().FullName ?? string.Empty;
             if (typeName.IndexOf("DynamicMethod", StringComparison.OrdinalIgnoreCase) >= 0) return false;
 
             try
             {
-                // Verify the method actually contains managed IL bytes
                 MethodBody body = method.GetMethodBody();
                 return body != null && body.GetILAsByteArray() != null;
             }
@@ -902,18 +909,15 @@ namespace OverHaulers
 
             try
             {
-                // Get the mod content pack associated with the assembly.
                 ModContentPack pack = GetModContentPackForAssembly(assembly);
                 List<StatDef> allStats = DefDatabase<StatDef>.AllDefsListForReading;
                 if (allStats == null) return;
 
-                // Iterate through all StatDef instances in the assembly.
                 for (int i = 0; i < allStats.Count; i++)
                 {
                     StatDef stat = allStats[i];
                     if (stat == null) continue;
 
-                    // Check if the StatDef belongs to the current mod content pack.
                     if (pack != null && stat.modContentPack == pack)
                     {
                         if (!allAssemblyStats.Contains(stat)) allAssemblyStats.Add(stat);
@@ -955,7 +959,6 @@ namespace OverHaulers
             string lowerDef = stat.defName?.ToLowerInvariant() ?? "";
             string lowerLabel = stat.label?.ToLowerInvariant() ?? "";
 
-            // Check if the stat's defName or label contains any of the predefined keywords.
             for (int i = 0; i < StatKeywords.Length; i++)
             {
                 string kw = StatKeywords[i];
@@ -996,7 +999,6 @@ namespace OverHaulers
             List<ModContentPack> runningMods = LoadedModManager.RunningModsListForReading;
             if (runningMods == null) return null;
 
-            // Iterate through all running mods to find the one that contains the specified assembly.
             for (int i = 0; i < runningMods.Count; i++)
             {
                 ModContentPack pack = runningMods[i];
@@ -1006,35 +1008,6 @@ namespace OverHaulers
                 }
             }
             return null;
-        }
-
-        #endregion
-
-        #region 5. [INT-NEUT-02] ALGORITHMIC FACTOR NEUTRALIZATION & DETECTION
-
-        /// <summary>
-        /// Ascertains all valid active <see cref="PawnCapacityFactor"/> entries attached to <paramref name="stat"/>,
-        /// including factors temporarily neutralized into <see cref="cachedRemovedCapacityFactors"/> when <paramref name="stat"/>
-        /// is the currently adopted stat.
-        /// </summary>
-        public static void PopulateAscertainedCapacityFactors(StatDef stat, List<AscertainedCapacityFactor> results)
-        {
-            if (results == null) return;
-            results.Clear();
-            if (stat == null) return;
-
-            CollectAscertainedFactorsFromList(stat.capacityFactors, results);
-
-            if (stat == ActiveMassCapacityStat && IsForeignStatAdopted && cachedRemovedCapacityFactors != null)
-            {
-                CollectAscertainedFactorsFromList(cachedRemovedCapacityFactors, results);
-            }
-
-            results.Sort((a, b) =>
-            {
-                int overlapCmp = b.OverlapsOverHaulers.CompareTo(a.OverlapsOverHaulers);
-                return overlapCmp != 0 ? overlapCmp : string.Compare(a.DefName, b.DefName, StringComparison.OrdinalIgnoreCase);
-            });
         }
 
         private static void CollectAscertainedFactorsFromList(List<PawnCapacityFactor> source, List<AscertainedCapacityFactor> results)

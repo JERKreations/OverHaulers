@@ -7,7 +7,13 @@ namespace OverHaulers
     /// </summary>
     internal static class ToolingLifecycleBinding
     {
+        #region 1. STATIC BINDING STATE
+
         private static bool isBound;
+
+        #endregion
+
+        #region 2. PUBLIC BINDING API
 
         /// <summary>
         /// Subscribes the tooling runners to <see cref="LifecycleHooks"/>. Idempotent; invoked from the mod constructor.
@@ -21,6 +27,10 @@ namespace OverHaulers
             LifecycleHooks.RuntimeResetting += CancelRunners;
             LifecycleHooks.SessionTransitioning += ResetSessionTooling;
         }
+
+        #endregion
+
+        #region 3. PRIVATE LIFECYCLE HANDLERS
 
         /// <summary>
         /// Pumps the tooling runners in response to a frame being pumped.
@@ -57,5 +67,7 @@ namespace OverHaulers
             Dialog_TestSubjectPicker.ClearSessionColonyState();
             ToolingDialog.ResetPlannerViewState();
         }
+
+        #endregion
     }
 }

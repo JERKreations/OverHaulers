@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Verse;
 
@@ -6,26 +7,38 @@ namespace OverHaulers
 {
     /// <summary>
     /// [SEC-10] Linear presentation layout for Tab 3 (Accessibility &amp; UI).
-    /// Provides controls for Breakdown Icon Scaling, medical health status color presets,
-    /// live 3-stop gradient previewing, and interactive RGB channel customization for medical and prosthetic colours.
+    /// Provides independent controls for Breakdown Icon Scaling, the Medical Health color palette,
+    /// and the Prosthetic &amp; Implant color palette, each with a dedicated reset, dropdown preset selector,
+    /// live 3-stop gradient preview, and RGB channel customization.
     /// Resides under Source/Settings/Views/.
     /// </summary>
     public static partial class SettingsView
     {
-        #region 1. CANONICAL TAB ENTRY POINT
+        #region 1. STATIC PRESET TABLE
+
+        private static readonly PalettePreset[] SelectablePalettePresets =
+        {
+            PalettePreset.Default,
+            PalettePreset.Deuteranopia,
+            PalettePreset.Tritanopia,
+            PalettePreset.HighContrast,
+            PalettePreset.Custom
+        };
+
+        #endregion
+
+        #region 2. CANONICAL TAB ENTRY POINT
 
         /// <summary>
-        /// Renders the contents of the Accessibility tab, including icon scale, color palette presets, live gradient preview, and RGB
-        ///  color customization sliders.
+        /// Renders the contents of the Accessibility tab across three independent sections:
+        /// icon scaling, medical health palette, and prosthetic efficiency palette.
         /// </summary>
         /// <param name="ui">The settings layout context for positioning and rendering UI elements.</param>
         /// <param name="settings">The settings object containing the current accessibility and UI preferences.</param>
         public static void DrawAccessibilityTabContents(ref SettingsLayout ui, Settings settings)
         {
-            // 1. Header with Reset Action
-            ui.HeaderWithResetKey("OverHaulers_AccessibilityHeader", settings.ResetAccessibility, SettingMutationScope.Presentation);
-
-            // 2. Icon Scale Slider
+            // 1. Breakdown Icon Scale
+            ui.HeaderWithResetKey("OverHaulers_IconScaleHeader", settings.ResetIconScale, SettingMutationScope.Presentation);
             string scaleReadout = settings.iconScalePercent.ToString("P0");
             string scaleLabel = "OverHaulers_IconScaleLabel".Translate(scaleReadout).ToString();
             ui.Slider(
@@ -39,187 +52,230 @@ namespace OverHaulers
             ui.DescriptionKey("OverHaulers_IconScale_Desc");
             ui.Divider();
 
-            // 3. Medical Palette Presets
-            ui.SubHeader("OverHaulers_ColorPaletteHeader".Translate().ToString());
+            // 2. Medical Health Color Palette (Independent)
+            ui.HeaderWithResetKey("OverHaulers_ColorPaletteHeader", settings.ResetHealthPalette, SettingMutationScope.Presentation);
             ui.DescriptionKey("OverHaulers_Accessibility_Desc");
             ui.Gap(SettingsViewUtilities.CompactGap);
 
-            DrawPresetRadioMatrix(ref ui, settings);
-            ui.Gap(SettingsViewUtilities.ControlGap);
-
-            // 4. Live Health Gradient Preview Bar
-            DrawLiveGradientPreview(ref ui, settings.colorCritical, settings.colorHealthy, settings.colorBoosted);
-            ui.Divider();
-
-            // 5. Interactive RGB Color Channel Sliders
-            DrawColorCustomizerRow(ref ui, "OverHaulers_ColorCriticalLabel".Translate().ToString(), ref settings.colorCritical, settings);
-            ui.Gap(SettingsViewUtilities.CompactGap);
-            DrawColorCustomizerRow(ref ui, "OverHaulers_ColorHealthyLabel".Translate().ToString(), ref settings.colorHealthy, settings);
-            ui.Gap(SettingsViewUtilities.CompactGap);
-            DrawColorCustomizerRow(ref ui, "OverHaulers_ColorBoostedLabel".Translate().ToString(), ref settings.colorBoosted, settings);
-            ui.Gap(SettingsViewUtilities.GroupGap);
+            DrawPaletteEditor(
+                ref ui,
+                ref settings.activePalettePreset,
+                settings.ApplyHealthPreset,
+                ref settings.colorCritical,
+                ref settings.colorHealthy,
+                ref settings.colorBoosted,
+                "OverHaulers_ColorCriticalLabel",
+                "OverHaulers_ColorHealthyLabel",
+                "OverHaulers_ColorBoostedLabel",
+                prosthetic: false);
 
             ui.Divider();
-            ui.SubHeader("OverHaulers_ProstheticPaletteHeader".Translate().ToString());
+
+            // 3. Prosthetic & Implant Color Palette (Independent)
+            ui.HeaderWithResetKey("OverHaulers_ProstheticPaletteHeader", settings.ResetProstheticPalette, SettingMutationScope.Presentation);
             ui.DescriptionKey("OverHaulers_ProstheticPalette_Desc");
             ui.ToggleKey("OverHaulers_ProstheticPalette_Enable", ref settings.prostheticColorOverride, mutationScope: SettingMutationScope.Presentation);
+            ui.Gap(SettingsViewUtilities.CompactGap);
 
             bool guiEnabled = GUI.enabled;
             try
             {
                 GUI.enabled = guiEnabled && settings.prostheticColorOverride;
-                ui.ToggleKey("OverHaulers_ProstheticPalette_Custom", ref settings.customProstheticPalette, mutationScope: SettingMutationScope.Presentation);
+                DrawPaletteEditor(
+                    ref ui,
+                    ref settings.prostheticPalettePreset,
+                    settings.ApplyProstheticPreset,
+                    ref settings.prostheticColorCritical,
+                    ref settings.prostheticColorHealthy,
+                    ref settings.prostheticColorBoosted,
+                    "OverHaulers_ProstheticColorCriticalLabel",
+                    "OverHaulers_ProstheticColorHealthyLabel",
+                    "OverHaulers_ProstheticColorBoostedLabel",
+                    prosthetic: true);
             }
             finally
             {
                 GUI.enabled = guiEnabled;
             }
 
-            Color critical = settings.customProstheticPalette ? settings.prostheticColorCritical : settings.colorCritical;
-            Color healthy = settings.customProstheticPalette ? settings.prostheticColorHealthy : settings.colorHealthy;
-            Color boosted = settings.customProstheticPalette ? settings.prostheticColorBoosted : settings.colorBoosted;
-            DrawLiveGradientPreview(ref ui, critical, healthy, boosted, prosthetic: true);
-
-            ui.Divider();
-            ui.SubHeader("OverHaulers_ProstheticPalette_CustomHeader".Translate().ToString());
-            try
-            {
-                GUI.enabled = guiEnabled && settings.prostheticColorOverride && settings.customProstheticPalette;
-                if (ui.Button(SettingsViewUtilities.CachedText("OverHaulers_ProstheticPalette_ResetColors")))
-                {
-                    settings.ResetProstheticColorsToHealthPalette();
-                }
-
-                DrawColorCustomizerRow(ref ui, "OverHaulers_ProstheticColorCriticalLabel".Translate().ToString(),
-                    ref settings.prostheticColorCritical, settings, medicalPalette: false);
-                ui.Gap(SettingsViewUtilities.CompactGap);
-                DrawColorCustomizerRow(ref ui, "OverHaulers_ProstheticColorHealthyLabel".Translate().ToString(),
-                    ref settings.prostheticColorHealthy, settings, medicalPalette: false);
-                ui.Gap(SettingsViewUtilities.CompactGap);
-                DrawColorCustomizerRow(ref ui, "OverHaulers_ProstheticColorBoostedLabel".Translate().ToString(),
-                    ref settings.prostheticColorBoosted, settings, medicalPalette: false);
-            }
-            finally
-            {
-                GUI.enabled = guiEnabled;
-            }
             ui.Gap(SettingsViewUtilities.GroupGap);
         }
 
         #endregion
 
-        #region 2. PRESET RADIO MATRIX
+        #region 3. SHARED PALETTE EDITOR, DROPDOWN & GRADIENT PREVIEW
 
         /// <summary>
-        /// Draws a matrix of radio buttons for selecting a color palette preset.
+        /// Renders a complete palette editor block consisting of a preset dropdown selector,
+        /// a 32-segment gradient preview, and three RGB customizer rows.
         /// </summary>
-        /// <param name="ui">The settings layout context for positioning and rendering UI elements.</param>
-        /// <param name="settings">The settings object containing the active palette preset.</param>
-        private static void DrawPresetRadioMatrix(ref SettingsLayout ui, Settings settings)
+        /// <param name="ui">The layout context for drawing the palette editor.</param>
+        /// <param name="activePreset">The currently active palette preset.</param>
+        /// <param name="applyPreset">The action to apply a new palette preset.</param>
+        /// <param name="critical">The color representing the critical state.</param>
+        /// <param name="healthy">The color representing the healthy state.</param>
+        /// <param name="boosted">The color representing the boosted state.</param>
+        /// <param name="criticalLabelKey">The localization key for the critical color label.</param>
+        /// <param name="healthyLabelKey">The localization key for the healthy color label.</param>
+        /// <param name="boostedLabelKey">The localization key for the boosted color label.</param>
+        /// <param name="prosthetic">Whether the palette editor is for prosthetic colors.</param>
+        private static void DrawPaletteEditor(
+            ref SettingsLayout ui,
+            ref PalettePreset activePreset,
+            Action<PalettePreset> applyPreset,
+            ref Color critical,
+            ref Color healthy,
+            ref Color boosted,
+            string criticalLabelKey,
+            string healthyLabelKey,
+            string boostedLabelKey,
+            bool prosthetic)
         {
-            float halfWidth = (ui.Width - SettingsViewUtilities.ControlGap) / 2f;
+            DrawPresetDropdownRow(ref ui, activePreset, applyPreset);
+            ui.Gap(SettingsViewUtilities.CompactGap);
 
-            // Row 1: Default & Deuteranopia
-            Rect r1Col1 = new Rect(ui.X, ui.Y, halfWidth, SettingsLayout.DefaultToggleHeight);
-            Rect r1Col2 = new Rect(ui.X + halfWidth + SettingsViewUtilities.ControlGap, ui.Y, halfWidth, SettingsLayout.DefaultToggleHeight);
+            DrawLiveGradientPreview(ref ui, critical, healthy, boosted, prosthetic);
+            ui.Gap(SettingsViewUtilities.CompactGap);
 
-            if (Widgets.RadioButtonLabeled(r1Col1, "OverHaulers_PresetDefault".Translate().ToString(), settings.activePalettePreset == PalettePreset.Default))
+            bool anyChannelChanged = false;
+            anyChannelChanged |= DrawColorCustomizerRow(ref ui, SettingsViewUtilities.CachedText(criticalLabelKey), ref critical);
+            ui.Gap(SettingsViewUtilities.CompactGap);
+            anyChannelChanged |= DrawColorCustomizerRow(ref ui, SettingsViewUtilities.CachedText(healthyLabelKey), ref healthy);
+            ui.Gap(SettingsViewUtilities.CompactGap);
+            anyChannelChanged |= DrawColorCustomizerRow(ref ui, SettingsViewUtilities.CachedText(boostedLabelKey), ref boosted);
+
+            if (anyChannelChanged)
             {
-                settings.ApplyPreset(PalettePreset.Default);
-                SettingsLayout.ClearInputBuffers();
+                activePreset = PalettePreset.Custom;
+                SettingsViewUtilities.OnSettingMutated(SettingMutationScope.Presentation);
             }
-
-            if (Widgets.RadioButtonLabeled(r1Col2, "OverHaulers_PresetDeuteranopia".Translate().ToString(), settings.activePalettePreset == PalettePreset.Deuteranopia))
-            {
-                settings.ApplyPreset(PalettePreset.Deuteranopia);
-                SettingsLayout.ClearInputBuffers();
-            }
-            ui.Y += SettingsLayout.DefaultToggleHeight + SettingsViewUtilities.CompactGap;
-
-            // Row 2: Tritanopia & High Contrast
-            Rect r2Col1 = new Rect(ui.X, ui.Y, halfWidth, SettingsLayout.DefaultToggleHeight);
-            Rect r2Col2 = new Rect(ui.X + halfWidth + SettingsViewUtilities.ControlGap, ui.Y, halfWidth, SettingsLayout.DefaultToggleHeight);
-
-            if (Widgets.RadioButtonLabeled(r2Col1, "OverHaulers_PresetTritanopia".Translate().ToString(), settings.activePalettePreset == PalettePreset.Tritanopia))
-            {
-                settings.ApplyPreset(PalettePreset.Tritanopia);
-                SettingsLayout.ClearInputBuffers();
-            }
-
-            if (Widgets.RadioButtonLabeled(r2Col2, "OverHaulers_PresetHighContrast".Translate().ToString(), settings.activePalettePreset == PalettePreset.HighContrast))
-            {
-                settings.ApplyPreset(PalettePreset.HighContrast);
-                SettingsLayout.ClearInputBuffers();
-            }
-            ui.Y += SettingsLayout.DefaultToggleHeight + SettingsViewUtilities.CompactGap;
-
-            // Row 3: Custom Palette Indicator
-            Rect r3Col1 = new Rect(ui.X, ui.Y, halfWidth, SettingsLayout.DefaultToggleHeight);
-            if (Widgets.RadioButtonLabeled(r3Col1, "OverHaulers_PresetCustom".Translate().ToString(), settings.activePalettePreset == PalettePreset.Custom))
-            {
-                settings.activePalettePreset = PalettePreset.Custom;
-            }
-            ui.Y += 30f;
         }
 
-        #endregion
+        /// <summary>
+        /// Draws a single-row dropdown selector collapsing all palette presets into a FloatMenu.
+        /// </summary>
+        /// <param name="ui">The layout context for drawing the row.</param>
+        /// <param name="currentPreset">The currently selected palette preset.</param>
+        /// <param name="applyPreset">The action to apply a new palette preset.</param>
+        private static void DrawPresetDropdownRow(
+            ref SettingsLayout ui,
+            PalettePreset currentPreset,
+            Action<PalettePreset> applyPreset)
+        {
+            string label = SettingsViewUtilities.CachedText("OverHaulers_PalettePresetLabel");
+            string buttonText = GetPresetLabel(currentPreset) + " ▼";
 
-        #region 3. LIVE HEALTH STATUS GRADIENT PREVIEW
+            float maxButtonWidth = ui.Width > 500f ? 354f : ui.Width * 0.55f;
+            Vector2 btnSize = SettingsViewUtilities.ButtonSize(
+                buttonText,
+                maxButtonWidth,
+                minWidth: Math.Min(260f, maxButtonWidth),
+                minHeight: 26f);
+
+            float labelWidth = Math.Max(1f, ui.Width - btnSize.x - SettingsViewUtilities.ControlGap);
+            float rowHeight = Math.Max(btnSize.y, SettingsViewUtilities.CalcTextHeight(label, labelWidth, GameFont.Small));
+
+            Rect labelRect = new Rect(ui.X, ui.Y + Math.Max(0f, (rowHeight - 22f) * 0.5f), labelWidth, rowHeight);
+            Rect buttonRect = new Rect(ui.X + ui.Width - btnSize.x, ui.Y + Math.Max(0f, (rowHeight - btnSize.y) * 0.5f), btnSize.x, btnSize.y);
+
+            Widgets.Label(labelRect, label);
+            if (SettingsViewUtilities.DrawButton(buttonRect, buttonText))
+            {
+                OpenPresetDropdownMenu(currentPreset, applyPreset);
+            }
+
+            ui.Y += rowHeight + SettingsViewUtilities.CompactGap;
+        }
 
         /// <summary>
-        /// Draws a live preview of the health status gradient, showing the transition from critical to healthy to boosted states.
+        /// Opens a FloatMenu allowing selection of any configured palette preset.
         /// </summary>
-        /// <param name="ui">The settings layout context for positioning and rendering UI elements.</param>
-        /// <param name="critical">The color representing the critical health state.</param>
-        /// <param name="healthy">The color representing the healthy state.</param>
-        /// <param name="boosted">The color representing the boosted health state.</param>
-        /// <param name="prosthetic">Use the prosthetic efficiency labels instead of the health labels.</param>
-        private static void DrawLiveGradientPreview(ref SettingsLayout ui, Color critical, Color healthy, Color boosted, bool prosthetic = false)
+        /// <param name="currentPreset">The currently selected palette preset.</param>
+        /// <param name="applyPreset">The action to apply a new palette preset.</param>
+        private static void OpenPresetDropdownMenu(PalettePreset currentPreset, Action<PalettePreset> applyPreset)
         {
-            // Header
-            Text.Font = GameFont.Tiny;
-            Color origColor = GUI.color;
-            GUI.color = SettingsLayout.MutedTextColor;
-            string headerKey = prosthetic ? "OverHaulers_ProstheticGradientPreviewHeader" : "OverHaulers_GradientPreviewHeader";
-            Widgets.Label(new Rect(ui.X, ui.Y, ui.Width, 20f), headerKey.Translate().ToString());
-            GUI.color = origColor;
-            Text.Font = GameFont.Small;
-            ui.Y += 22f;
-
-            // 32-Segment LERP Gradient Bar
-            float barHeight = 16f;
-            Rect barRect = new Rect(ui.X, ui.Y, ui.Width, barHeight);
-
-            Widgets.DrawBoxSolid(barRect.ExpandedBy(1f), Color.black);
-
-            const int segments = 32;
-            float segmentWidth = ui.Width / segments;
-            for (int i = 0; i < segments; i++)
+            List<FloatMenuOption> options = new List<FloatMenuOption>(SelectablePalettePresets.Length);
+            for (int i = 0; i < SelectablePalettePresets.Length; i++)
             {
-                float t = (float)i / (segments - 1);
-                Color segColor = t <= 0.5f
-                    ? Color.Lerp(critical, healthy, t / 0.5f)
-                    : Color.Lerp(healthy, boosted, (t - 0.5f) / 0.5f);
-
-                Widgets.DrawBoxSolid(new Rect(barRect.x + (i * segmentWidth), barRect.y, segmentWidth + 0.5f, barHeight), segColor);
+                PalettePreset candidate = SelectablePalettePresets[i];
+                string text = candidate == currentPreset
+                    ? "✓ " + GetPresetLabel(candidate)
+                    : GetPresetLabel(candidate);
+                options.Add(new FloatMenuOption(text, () => applyPreset(candidate)));
             }
-            ui.Y += barHeight + 3f;
 
-            // Percentage Legend Ticks
-            Rect tickRect = new Rect(ui.X, ui.Y, ui.Width, 16f);
-            Text.Font = GameFont.Tiny;
-            GUI.color = SettingsLayout.MutedTextColor;
+            Find.WindowStack.Add(new FloatMenu(options));
+        }
 
-            Widgets.Label(tickRect.LeftPart(0.20f), prosthetic ? 0.5f.ToString("P0") : "0%");
-            Text.Anchor = TextAnchor.UpperCenter;
-            Widgets.Label(tickRect, "100%");
-            Text.Anchor = TextAnchor.UpperRight;
-            Widgets.Label(tickRect.RightPart(0.20f), prosthetic ? 1.5f.ToString("P0") + "+" : "200%+");
-            Text.Anchor = TextAnchor.UpperLeft;
+        /// <summary>
+        /// Resolves the cached localized display label for a palette preset.
+        /// </summary>
+        private static string GetPresetLabel(PalettePreset preset)
+        {
+            switch (preset)
+            {
+                case PalettePreset.Default: return SettingsViewUtilities.CachedText("OverHaulers_PresetDefault");
+                case PalettePreset.Deuteranopia: return SettingsViewUtilities.CachedText("OverHaulers_PresetDeuteranopia");
+                case PalettePreset.Tritanopia: return SettingsViewUtilities.CachedText("OverHaulers_PresetTritanopia");
+                case PalettePreset.HighContrast: return SettingsViewUtilities.CachedText("OverHaulers_PresetHighContrast");
+                default: return SettingsViewUtilities.CachedText("OverHaulers_PresetCustom");
+            }
+        }
 
-            GUI.color = origColor;
-            Text.Font = GameFont.Small;
-            ui.Y += 20f;
+        /// <summary>
+        /// Draws a live 32-segment preview bar for the supplied three-stop color gradient.
+        /// </summary>
+        /// <param name="ui">The layout context for drawing the preview.</param>
+        /// <param name="critical">The color representing the critical state.</param>
+        /// <param name="healthy">The color representing the healthy state.</param>
+        /// <param name="boosted">The color representing the boosted state.</param>
+        /// <param name="prosthetic">Whether the preview is for prosthetic colors.</param>
+        private static void DrawLiveGradientPreview(ref SettingsLayout ui, Color critical, Color healthy, Color boosted, bool prosthetic)
+        {
+            GameFont origFont = Text.Font;
+            Color origColor = GUI.color;
+            TextAnchor origAnchor = Text.Anchor;
+
+            try
+            {
+                Text.Font = GameFont.Tiny;
+                GUI.color = SettingsLayout.MutedTextColor;
+                string headerKey = prosthetic ? "OverHaulers_ProstheticGradientPreviewHeader" : "OverHaulers_GradientPreviewHeader";
+                Widgets.Label(new Rect(ui.X, ui.Y, ui.Width, 20f), SettingsViewUtilities.CachedText(headerKey));
+                ui.Y += 22f;
+
+                const float barHeight = 16f;
+                Rect barRect = new Rect(ui.X, ui.Y, ui.Width, barHeight);
+                Widgets.DrawBoxSolid(barRect.ExpandedBy(1f), Color.black);
+
+                const int segments = 32;
+                float segmentWidth = ui.Width / segments;
+                for (int i = 0; i < segments; i++)
+                {
+                    float t = (float)i / (segments - 1);
+                    Color segColor = t <= 0.5f
+                        ? Color.Lerp(critical, healthy, t / 0.5f)
+                        : Color.Lerp(healthy, boosted, (t - 0.5f) / 0.5f);
+
+                    Widgets.DrawBoxSolid(new Rect(barRect.x + (i * segmentWidth), barRect.y, segmentWidth + 0.5f, barHeight), segColor);
+                }
+                ui.Y += barHeight + 3f;
+
+                Rect tickRect = new Rect(ui.X, ui.Y, ui.Width, 16f);
+                GUI.color = SettingsLayout.MutedTextColor;
+                Widgets.Label(tickRect.LeftPart(0.20f), (prosthetic ? 0.5f : 0f).ToString("P0"));
+                Text.Anchor = TextAnchor.UpperCenter;
+                Widgets.Label(tickRect, 1f.ToString("P0"));
+                Text.Anchor = TextAnchor.UpperRight;
+                Widgets.Label(tickRect.RightPart(0.20f), (prosthetic ? 1.5f : 2f).ToString("P0") + "+");
+                ui.Y += 20f;
+            }
+            finally
+            {
+                Text.Anchor = origAnchor;
+                GUI.color = origColor;
+                Text.Font = origFont;
+            }
         }
 
         #endregion
@@ -227,14 +283,14 @@ namespace OverHaulers
         #region 4. RGB COLOR CHANNEL CUSTOMIZATION ROWS
 
         /// <summary>
-        /// Draws a row for customizing an RGB color with live preview and individual channel sliders.
+        /// Draws a row for customizing an RGB color with live swatch preview and individual channel sliders.
+        /// Returns true when any color channel mutated.
         /// </summary>
-        /// <param name="ui">The settings layout context for positioning and rendering UI elements.</param>
-        /// <param name="label">The label describing the color being customized.</param>
+        /// <param name="ui">The layout context for drawing the row.</param>
+        /// <param name="label">The label for the color customizer row.</param>
         /// <param name="color">The color value to be customized.</param>
-        /// <param name="settings">The settings object containing the active palette preset.</param>
-        /// <param name="medicalPalette">Whether editing this colour selects the custom medical preset.</param>
-        private static void DrawColorCustomizerRow(ref SettingsLayout ui, string label, ref Color color, Settings settings, bool medicalPalette = true)
+        /// <returns>True if any color channel was changed, false otherwise.</returns>
+        private static bool DrawColorCustomizerRow(ref SettingsLayout ui, string label, ref Color color)
         {
             // 1. Label and Live Color Swatch Box
             Rect labelRect = new Rect(ui.X, ui.Y, ui.Width - 36f, 22f);
@@ -253,17 +309,12 @@ namespace OverHaulers
             Rect gRect = new Rect(ui.X + colWidth + gap, ui.Y, colWidth, 26f);
             Rect bRect = new Rect(ui.X + (colWidth * 2f) + (gap * 2f), ui.Y, colWidth, 26f);
 
-            bool rChanged = ui.DrawSliderInputUnit(rRect, "R:", ref color.r, 0f, 1f, step: 0.01f, notifyOnMutate: false);
-            bool gChanged = ui.DrawSliderInputUnit(gRect, "G:", ref color.g, 0f, 1f, step: 0.01f, notifyOnMutate: false);
-            bool bChanged = ui.DrawSliderInputUnit(bRect, "B:", ref color.b, 0f, 1f, step: 0.01f, notifyOnMutate: false);
-
-            if (rChanged || gChanged || bChanged)
-            {
-                if (medicalPalette) settings.activePalettePreset = PalettePreset.Custom;
-                SettingsViewUtilities.OnSettingMutated(SettingMutationScope.Presentation);
-            }
+            bool rChanged = ui.DrawSliderInputUnit(rRect, SettingsViewUtilities.CachedText("OverHaulers_Channel_R"), ref color.r, 0f, 1f, step: 0.01f);
+            bool gChanged = ui.DrawSliderInputUnit(gRect, SettingsViewUtilities.CachedText("OverHaulers_Channel_G"), ref color.g, 0f, 1f, step: 0.01f);
+            bool bChanged = ui.DrawSliderInputUnit(bRect, SettingsViewUtilities.CachedText("OverHaulers_Channel_B"), ref color.b, 0f, 1f, step: 0.01f);
 
             ui.Y += 30f;
+            return rChanged || gChanged || bChanged;
         }
 
         #endregion

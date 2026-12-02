@@ -32,6 +32,7 @@ namespace OverHaulers
                     settings.ResetCustomCilNeutralization();
                 }
             };
+            LifecycleHooks.BootstrapJournalOpened += () => settings?.EmitPendingSchemaNotices();
             ToolingLifecycleBinding.Bind();
             SettingsViewUtilities.BindToSettings();
         }
@@ -173,7 +174,7 @@ namespace OverHaulers
                     if (settings.activeTab != targetTab)
                     {
                         settings.activeTab = targetTab;
-                        SettingsLayout.ClearInputBuffers("Settings");
+                        SettingsLayout.ClearInputBuffersForScope("Settings");
                         SettingsLayout.ResetControlIndex("Settings");
                     }
                 }

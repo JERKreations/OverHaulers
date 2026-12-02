@@ -46,25 +46,27 @@ namespace OverHaulers
 
     #region 2. TOPOLOGICAL GRAPH STRUCTS
 
+    #region 2A. PART COUNTS
+
     /// <summary>
     /// [TOPO-01] Aggregate counts of structural bones, root limbs, dual limbs, and head features.
     /// Resides under Source/Core/Topology/.
     /// </summary>
     public struct PartCounts
     {
-        #region 2A. Instance Fields
         public int CoreParts;
         public int ManipulationParts;
         public int MovingParts;
         public int DualLimbs;
         public int HeadParts;
-        #endregion
 
-        #region 2B. Encapsulated Accessors
         public int TotalManipulationRoots => ManipulationParts + DualLimbs;
         public int TotalMovingRoots => MovingParts + DualLimbs;
-        #endregion
     }
+
+    #endregion
+
+    #region 2B. PART TOPOLOGY INFO
 
     /// <summary>
     /// [TOPO-SUB-02] Transient graph compilation struct tracking limb depth, root indices, sibling counts,
@@ -73,7 +75,6 @@ namespace OverHaulers
     /// </summary>
     public struct PartTopologyInfo
     {
-        #region 2A. Instance Fields
         public PartType Type;
         public int ParentIndex;
         public int RootPartIndex;
@@ -83,12 +84,11 @@ namespace OverHaulers
         public float StaticWeightFactor;
         public int ManipPairIndex;
         public int MovingPairIndex;
-        #endregion
 
-        #region 2B. Encapsulated Accessors
         public float SafeSiblingDivisor => SiblingCount <= 1 ? 1.0f : (float)SiblingCount;
-        #endregion
     }
+
+    #endregion
 
     #endregion
 }

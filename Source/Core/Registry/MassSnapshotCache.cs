@@ -58,7 +58,6 @@ namespace OverHaulers
         /// Explicitly primes and allocates the atomic snapshot table during engine bootstrap.
         /// Idempotent; records initialization telemetry on first execution. Main thread only.
         /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void EnsureInitialized()
         {
             if (isInitialized) return;
@@ -95,11 +94,13 @@ namespace OverHaulers
         /// <summary>Writes or updates a pawn's physical offset (kg). Main thread only.</summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>
         /// <param name="offset">The solved caravan mass capacity offset in kg.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void WriteState(int pawnId, float offset) => liveTable.WriteState(pawnId, offset);
 
         /// <summary>Evicts a pawn's snapshot with backward-shift deletion. Main thread only.</summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>
         /// <returns>True if evicted; false otherwise.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Evict(int pawnId) => liveTable.Evict(pawnId);
 
         /// <summary>Begins a main-thread batch of snapshot evictions, deferring table contraction until the batch ends.</summary>

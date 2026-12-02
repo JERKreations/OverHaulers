@@ -2,58 +2,8 @@
 <LanguageData>
 
   <!-- ========================================================================= -->
-  <!-- [SEC-09] DIAGNOSTICS, LOGGING & PERFORMANCE SETTINGS                      -->
+  <!-- [DIAG-03] PERFORMANCE BENCHMARK                                           -->
   <!-- ========================================================================= -->
-  <!-- Developer tooling workspace -->
-  <OverHaulers_ToolingDialog_WindowTitle>Developer Tools</OverHaulers_ToolingDialog_WindowTitle>
-  <OverHaulers_ToolingDialog_Tab_TestBench>1. Test Bench</OverHaulers_ToolingDialog_Tab_TestBench>
-  <OverHaulers_ToolingDialog_Tab_Benchmark>2. Benchmarks &amp; Self-Check</OverHaulers_ToolingDialog_Tab_Benchmark>
-  <OverHaulers_ToolingDialog_Tab_Telemetry>3. Telemetry &amp; Metrics</OverHaulers_ToolingDialog_Tab_Telemetry>
-  <OverHaulers_ToolingDialog_RecompileButton>Runtime Recompile</OverHaulers_ToolingDialog_RecompileButton>
-  <OverHaulers_ToolingDialog_RecompileButton_Tooltip>Flushes and fully recompiles all species skeletal topologies, XML mod extensions, medical recipe catalogs, and test subjects in real-time.</OverHaulers_ToolingDialog_RecompileButton_Tooltip>
-  <OverHaulers_ToolingDialog_DiagnosticsFolder>Diagnostics Folder</OverHaulers_ToolingDialog_DiagnosticsFolder>
-  <OverHaulers_ToolingDialog_DiagnosticsFolder_Tooltip>Opens the date-cataloged DiagnosticExports sub directory containing export files, or if date-cataloged exports do not exist, opens the root DiagnosticExports directory.</OverHaulers_ToolingDialog_DiagnosticsFolder_Tooltip>
-
-  <!-- InfoCard diagnostic display -->
-  <OverHaulers_ToolingDialog_VerboseBreakdown>Expand All Details on Info Cards</OverHaulers_ToolingDialog_VerboseBreakdown>
-  <OverHaulers_ToolingDialog_VerboseBreakdown_Tooltip>Shows all body parts on the info card. Details omitted from the standard breakdown appear in muted italics; links remain limited to relevant items. NOTE: This also expands the live in-game info card.</OverHaulers_ToolingDialog_VerboseBreakdown_Tooltip>
-
-  <!-- Telemetry controls -->
-  <OverHaulers_ToolingDialog_Telemetry_SectionHeader>Periodic Telemetry Logging</OverHaulers_ToolingDialog_Telemetry_SectionHeader>
-  <OverHaulers_ToolingDialog_Telemetry_Desc>Configure which telemetry sections are compiled and dispatched to the console log during periodic reports.</OverHaulers_ToolingDialog_Telemetry_Desc>
-  <OverHaulers_ToolingDialog_Telemetry_ReportInterval>Report Interval ({0}h)</OverHaulers_ToolingDialog_Telemetry_ReportInterval>
-  <OverHaulers_ToolingDialog_Telemetry_ReportIntervalDisabled>Report Interval (Off)</OverHaulers_ToolingDialog_Telemetry_ReportIntervalDisabled>
-  <OverHaulers_ToolingDialog_Telemetry_ActiveMetricsHeader>Active Telemetry Metrics:</OverHaulers_ToolingDialog_Telemetry_ActiveMetricsHeader>
-  <OverHaulers_ToolingDialog_Telemetry_StressTestingHeader>Live Population Stress Testing</OverHaulers_ToolingDialog_Telemetry_StressTestingHeader>
-  <OverHaulers_ToolingDialog_Telemetry_StressTestAllFauna>DOD Stress-Test: Evaluate All Fauna</OverHaulers_ToolingDialog_Telemetry_StressTestAllFauna>
-  <OverHaulers_ToolingDialog_Telemetry_StressTestAllFauna_Desc>Developer stress-test override for live population workloads. When enabled, pawns normally excluded from Over Haulers calculations, including non-pack wildlife and other non-caravan-capable pawns, can be processed during warmup or when queried. This exercises the solver, workspaces, cache capacity, and expiry scaling without changing a species' pack animal designation.&#10;&#10;This mode also applies Over Haulers offsets and the enabled safety floor to live capacity calculations, including adopted mass-capacity stats. Non-caravan species use a testing baseline rather than a verified caravan baseline, and zero or very small capacities may be reported as clamped to 0.01 kg. Results for these pawns are for stress testing, not gameplay balancing.</OverHaulers_ToolingDialog_Telemetry_StressTestAllFauna_Desc>
-  <OverHaulers_ToolingDialog_Telemetry_CacheInactivityEvictionHours>Pawn Eviction Timeframe ({0}h)</OverHaulers_ToolingDialog_Telemetry_CacheInactivityEvictionHours>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogQueryMetrics>Total Registry Queries</OverHaulers_ToolingDialog_Telemetry_LogQueryMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogQueryMetrics_Desc>Tracks overall capacity query volume and compares main-thread game queries against off-thread background worker pathfinding requests.</OverHaulers_ToolingDialog_Telemetry_LogQueryMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogCacheMetrics>Cache Hit Efficiency</OverHaulers_ToolingDialog_Telemetry_LogCacheMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogCacheMetrics_Desc>Tracks cache hit ratios, hits, and solver recalculations across both main-thread evaluations and background thread queries.</OverHaulers_ToolingDialog_Telemetry_LogCacheMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogSnapshotTableMetrics>Snapshot Table &amp; Probing Health</OverHaulers_ToolingDialog_Telemetry_LogSnapshotTableMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogSnapshotTableMetrics_Desc>Reports atomic hash table load factor (dynamic 64-8192 slots), dual-tier cache parity, linear probe depths (average &amp; peak), displacement overflows, and SeqLock concurrency retries.</OverHaulers_ToolingDialog_Telemetry_LogSnapshotTableMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogPresentationMetrics>Presentation UI Cache</OverHaulers_ToolingDialog_Telemetry_LogPresentationMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogPresentationMetrics_Desc>Logs active visual model rotation count, hit efficiency, and node recycling metrics for the presentation layer (DetailedModelRegistry).</OverHaulers_ToolingDialog_Telemetry_LogPresentationMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogLifecycleMetrics>Lifecycle &amp; Invalidation Events</OverHaulers_ToolingDialog_Telemetry_LogLifecycleMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogLifecycleMetrics_Desc>Reports reactive cache invalidations, combat burst damage debouncer efficiency, and active pawn lifecycle purges.</OverHaulers_ToolingDialog_Telemetry_LogLifecycleMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogWorkspaceMetrics>Pooled Workspaces</OverHaulers_ToolingDialog_Telemetry_LogWorkspaceMetrics>
-  <OverHaulers_ToolingDialog_Telemetry_LogWorkspaceMetrics_Desc>Reports active thread-static workspace memory scratchpads allocated across main and worker threads.</OverHaulers_ToolingDialog_Telemetry_LogWorkspaceMetrics_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogSafetyFloorClamps>Safety Floor Clamps</OverHaulers_ToolingDialog_Telemetry_LogSafetyFloorClamps>
-  <OverHaulers_ToolingDialog_Telemetry_LogSafetyFloorClamps_Desc>Buffers and lists pawns whose calculated mass capacity dropped below the safety floor and was clamped.</OverHaulers_ToolingDialog_Telemetry_LogSafetyFloorClamps_Desc>
-
-  <OverHaulers_ToolingDialog_Telemetry_LogPawnEvictions>Evicted Pawn IDs</OverHaulers_ToolingDialog_Telemetry_LogPawnEvictions>
-  <OverHaulers_ToolingDialog_Telemetry_LogPawnEvictions_Desc>Buffers and lists the unique Thing IDs of pawns evicted from memory due to death, despawn, or long-term inactivity.</OverHaulers_ToolingDialog_Telemetry_LogPawnEvictions_Desc>
-
-  <!-- [DIAG-03] Performance benchmark -->
   <OverHaulers_Benchmark_Header>Performance Benchmark</OverHaulers_Benchmark_Header>
   <OverHaulers_Benchmark_Desc>Measures how long Over Haulers takes to solve a pawn's caravan mass capacity from scratch on this machine with your current mod list, using test pawns only (your colonists and caches are never touched). Results are synthetic and cover Over Haulers only. May take a few seconds depending on your hardware and current mod list; the window may stutter briefly while it runs.</OverHaulers_Benchmark_Desc>
   <OverHaulers_Benchmark_Run>Run Benchmark</OverHaulers_Benchmark_Run>
@@ -80,6 +30,7 @@
   <OverHaulers_Benchmark_RampColPawns>Pawns</OverHaulers_Benchmark_RampColPawns>
   <OverHaulers_Benchmark_RampColReference>Default subject (pristine)</OverHaulers_Benchmark_RampColReference>
   <OverHaulers_Benchmark_RampColWorst>Worst measured row</OverHaulers_Benchmark_RampColWorst>
+  <OverHaulers_Benchmark_RampCell>{0} ms  ({1}%)</OverHaulers_Benchmark_RampCell>
   <OverHaulers_Benchmark_Notes>Percentages are shares of a 60 fps frame (16.7 ms). Normal play uses cached results, which are far cheaper than a from-scratch solve; a full re-solve only follows health, gear or settings changes. "GC runs" should be 0. Compare runs on the same machine rather than across different ones.</OverHaulers_Benchmark_Notes>
 
   <!-- Snapshot table results -->
@@ -96,7 +47,9 @@
   <OverHaulers_Benchmark_TableScenarioSaturating>Saturating writer (worst case)</OverHaulers_Benchmark_TableScenarioSaturating>
   <OverHaulers_Benchmark_TableNotes>Reads come from background threads while the main thread keeps writing. A retry means a read overlapped a write and was repeated; a timeout means it gave up and safely returned the neutral fallback. The saturating writer is an artificial worst case far beyond real play, which performs only a handful of writes per frame.</OverHaulers_Benchmark_TableNotes>
 
-  <!-- [DIAG-04] Self-check -->
+  <!-- ========================================================================= -->
+  <!-- [DIAG-04] SELF-CHECK SUITES                                               -->
+  <!-- ========================================================================= -->
   <OverHaulers_SelfCheck_Header>Self-Check</OverHaulers_SelfCheck_Header>
   <OverHaulers_SelfCheck_Desc>Runs Over Haulers' built-in correctness checks: the lock-free snapshot table (against private copies, so live data is untouched), the core collections, every loaded body definition, and the solver on test pawns. Usually finishes within a second, depending on your hardware and mod list. Failures are also listed in the exported benchmark report, so include it when reporting a bug.</OverHaulers_SelfCheck_Desc>
   <OverHaulers_SelfCheck_Run>Run Self-Check</OverHaulers_SelfCheck_Run>
@@ -113,32 +66,23 @@
   <OverHaulers_SelfCheck_Group_Collections>Collections</OverHaulers_SelfCheck_Group_Collections>
   <OverHaulers_SelfCheck_Group_Topology>Topology</OverHaulers_SelfCheck_Group_Topology>
   <OverHaulers_SelfCheck_Group_Solver>Solver</OverHaulers_SelfCheck_Group_Solver>
+  <OverHaulers_SelfCheck_Group_TestBench>Test Bench</OverHaulers_SelfCheck_Group_TestBench>
 
   <!-- Self-check names -->
   <OverHaulers_SelfCheck_Check_CoreDefaultsInRange>Every core default lies inside its Min/Max range</OverHaulers_SelfCheck_Check_CoreDefaultsInRange>
-  <OverHaulers_SelfCheck_Check_ConfigSanitisation>Core sanitiser clamps out-of-range, infinite and NaN configuration values</OverHaulers_SelfCheck_Check_ConfigSanitisation>
+  <OverHaulers_SelfCheck_Check_ConfigSanitisation>Core sanitiser and schema migration ordering invariants hold</OverHaulers_SelfCheck_Check_ConfigSanitisation>
   <OverHaulers_SelfCheck_Check_DisplayPrecision>Adaptive display precision and localization</OverHaulers_SelfCheck_Check_DisplayPrecision>
-  <OverHaulers_SelfCheck_Group_TestBench>Test Bench</OverHaulers_SelfCheck_Group_TestBench>
-  <OverHaulers_SelfCheck_Check_CaravanSubjectFilter>Caravan-capable subject filter matches species eligibility</OverHaulers_SelfCheck_Check_CaravanSubjectFilter>
-  <OverHaulers_SelfCheck_Check_SubjectPickerSession>Subject picker retains session filter and group state</OverHaulers_SelfCheck_Check_SubjectPickerSession>
-  <OverHaulers_SelfCheck_Check_ButtonLayout>Button size overrides and row wrapping</OverHaulers_SelfCheck_Check_ButtonLayout>
-  <OverHaulers_SelfCheck_Check_NeutralProstheticBreakdown>Neutral prosthetics appear without inherited duplicates</OverHaulers_SelfCheck_Check_NeutralProstheticBreakdown>
   <OverHaulers_SelfCheck_Check_PartVisibility>Part and implant visibility in compact and verbose reports</OverHaulers_SelfCheck_Check_PartVisibility>
-  <OverHaulers_SelfCheck_Check_HeadPartVisibility>Human head-part relevance follows capacity effects</OverHaulers_SelfCheck_Check_HeadPartVisibility>
   <OverHaulers_SelfCheck_Check_BulkReplacementAncestry>Bulk replacements respect artificial ancestors</OverHaulers_SelfCheck_Check_BulkReplacementAncestry>
   <OverHaulers_SelfCheck_Check_PartConditions>Part-specific condition tracking</OverHaulers_SelfCheck_Check_PartConditions>
-  <OverHaulers_SelfCheck_Check_ProstheticPalette>Prosthetic colour override and efficiency gradient</OverHaulers_SelfCheck_Check_ProstheticPalette>
-  <OverHaulers_SelfCheck_Check_PackUnpack>Pack/unpack round-trips both values</OverHaulers_SelfCheck_Check_PackUnpack>
-  <OverHaulers_SelfCheck_Check_NeutralDefaults>Unknown and non-positive IDs return neutral defaults</OverHaulers_SelfCheck_Check_NeutralDefaults>
-  <OverHaulers_SelfCheck_Check_WriteOverwriteRead>Write, overwrite and read back</OverHaulers_SelfCheck_Check_WriteOverwriteRead>
-  <OverHaulers_SelfCheck_Check_EvictAndReset>Evict and reset</OverHaulers_SelfCheck_Check_EvictAndReset>
+  <OverHaulers_SelfCheck_Check_SnapshotBasics>Write, overwrite, evict, reset, and neutral ID guards</OverHaulers_SelfCheck_Check_SnapshotBasics>
   <OverHaulers_SelfCheck_Check_ClusterEviction>Colliding keys survive eviction in any order</OverHaulers_SelfCheck_Check_ClusterEviction>
   <OverHaulers_SelfCheck_Check_RandomAgainstModel>Matches a reference model under random insert/evict</OverHaulers_SelfCheck_Check_RandomAgainstModel>
   <OverHaulers_SelfCheck_Check_Saturation>Saturated probe window displaces one entry per overflow</OverHaulers_SelfCheck_Check_Saturation>
   <OverHaulers_SelfCheck_Check_DynamicScaling>Dynamic table scaling and contraction with hysteresis</OverHaulers_SelfCheck_Check_DynamicScaling>
   <OverHaulers_SelfCheck_Check_ConcurrentReaders>Concurrent readers never observe torn values</OverHaulers_SelfCheck_Check_ConcurrentReaders>
   <OverHaulers_SelfCheck_Check_UniqueList>Unique list add, merge, clear and enumeration</OverHaulers_SelfCheck_Check_UniqueList>
-  <OverHaulers_SelfCheck_Check_TopologyIntegrity>Every compiled body template is structurally sound</OverHaulers_SelfCheck_Check_TopologyIntegrity>
+  <OverHaulers_SelfCheck_Check_TopologyIntegrity>Every compiled body template and limb heuristic invariant holds</OverHaulers_SelfCheck_Check_TopologyIntegrity>
   <OverHaulers_SelfCheck_Check_SolverDeterminism>Repeated solves are deterministic</OverHaulers_SelfCheck_Check_SolverDeterminism>
   <OverHaulers_SelfCheck_Check_WoundsNeverIncrease>Amputation and trauma never increase mass capacity</OverHaulers_SelfCheck_Check_WoundsNeverIncrease>
   <OverHaulers_SelfCheck_Check_DualLimbConservation>Dual-limb amputation conserves full regional limb budget</OverHaulers_SelfCheck_Check_DualLimbConservation>
@@ -155,8 +99,6 @@
   <OverHaulers_SelfCheck_Note_WoundsNeverIncrease>{0}: pristine offset {1} kg, wounded offset {2} kg</OverHaulers_SelfCheck_Note_WoundsNeverIncrease>
   <OverHaulers_SelfCheck_Skip_NoBodies>No body definitions are loaded.</OverHaulers_SelfCheck_Skip_NoBodies>
   <OverHaulers_SelfCheck_Skip_NoSubject>No default test subject is available.</OverHaulers_SelfCheck_Skip_NoSubject>
-  <OverHaulers_SelfCheck_Skip_NoHuman>No human test subject is available.</OverHaulers_SelfCheck_Skip_NoHuman>
-  <OverHaulers_SelfCheck_Skip_NoUnrelatedTongue>The human body has no unrelated tongue classified as a head part.</OverHaulers_SelfCheck_Skip_NoUnrelatedTongue>
   <OverHaulers_SelfCheck_Skip_NoNestedReplacements>No eligible ancestor and descendant replacement recipes are available.</OverHaulers_SelfCheck_Skip_NoNestedReplacements>
   <OverHaulers_SelfCheck_Skip_NoConditionFixture>Asthma and two eligible lungs are required for this check.</OverHaulers_SelfCheck_Skip_NoConditionFixture>
 

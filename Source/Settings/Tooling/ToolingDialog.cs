@@ -100,7 +100,7 @@ namespace OverHaulers
             base.PostClose();
 
             // Flush temporary sandbox allocations and mark test bench dirty
-            SettingsLayout.ClearInputBuffers("Tooling");
+            SettingsLayout.ClearInputBuffersForScope("Tooling");
             TestBench.MarkDirty();
         }
 
@@ -241,7 +241,7 @@ namespace OverHaulers
                     if (activeTab != tab)
                     {
                         activeTab = tab;
-                        SettingsLayout.ClearInputBuffers("Tooling");
+                        SettingsLayout.ClearInputBuffersForScope("Tooling");
                         SettingsLayout.ResetControlIndex("Tooling");
                     }
                 }
@@ -312,12 +312,9 @@ namespace OverHaulers
                 "Tooling");
             ui.DescriptionKey("OverHaulers_ToolingDialog_Telemetry_Desc");
 
-            string intervalReadout = settings.reportMetricsIntervalHours <= 0
-                ? "OverHaulers_ToolingDialog_Telemetry_ReportIntervalDisabled".Translate().ToString()
-                : settings.reportMetricsIntervalHours.ToString();
             string intervalLabel = settings.reportMetricsIntervalHours <= 0
-                ? intervalReadout
-                : "OverHaulers_ToolingDialog_Telemetry_ReportInterval".Translate(intervalReadout).ToString();
+                ? SettingsViewUtilities.CachedText("OverHaulers_ToolingDialog_Telemetry_ReportIntervalDisabled")
+                : "OverHaulers_ToolingDialog_Telemetry_ReportInterval".Translate(settings.reportMetricsIntervalHours.ToString()).ToString();
             ui.IntSlider(
                 intervalLabel,
                 ref settings.reportMetricsIntervalHours,

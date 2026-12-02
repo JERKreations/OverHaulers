@@ -241,7 +241,7 @@ namespace OverHaulers
             if (healthFractions == null || healthFractions.Length < layoutSize)
             {
                 int targetSize = healthFractions == null
-                    ? Math.Max(DefaultWorkspaceCapacity, TopologyLayoutCompiler.globalMaxPartCount)
+                    ? Math.Max(DefaultWorkspaceCapacity, TopologyLayoutCompiler.GlobalMaxPartCount)
                     : healthFractions.Length;
                 
                 // Double the target size until it meets or exceeds the required layout size.

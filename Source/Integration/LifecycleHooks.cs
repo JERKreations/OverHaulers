@@ -13,6 +13,9 @@ namespace OverHaulers
     {
         #region 1. HOOK POINTS
 
+        /// <summary>Raised once during static bootstrap immediately after the bootstrap ActivityJournal session opens (and Keyed XMLs are loaded).</summary>
+        public static event Action BootstrapJournalOpened;
+
         /// <summary>Raised every Unity frame, in every program state (including the main menu), before session handling.</summary>
         public static event Action FramePumped;
 
@@ -25,6 +28,9 @@ namespace OverHaulers
         #endregion
 
         #region 2. DISPATCH
+
+        /// <summary>Notifies subscribers that the bootstrap journal session is active and Keyed localization is ready.</summary>
+        internal static void RaiseBootstrapJournalOpened() => BootstrapJournalOpened?.Invoke();
 
         /// <summary>Notifies subscribers of a new frame; a no-op when nothing is subscribed.</summary>
         internal static void RaiseFramePumped() => FramePumped?.Invoke();

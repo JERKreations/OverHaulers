@@ -124,9 +124,7 @@ namespace OverHaulers
                 CoreDefaults.PercentageMin,
                 CoreDefaults.PercentageMax,
                 step: 0.01f,
-                tooltip: SettingsViewUtilities.CachedText("OverHaulers_TorsoImpact_Tooltip"),
-                mutationScope: SettingMutationScope.Topology,
-                notifyOnMutate: false
+                tooltip: SettingsViewUtilities.CachedText("OverHaulers_TorsoImpact_Tooltip")
             );
 
             string armLabel = "OverHaulers_ArmsImpact".Translate(settings.anatomyWeightArm.ToString("P0")).ToString();
@@ -136,9 +134,7 @@ namespace OverHaulers
                 CoreDefaults.PercentageMin,
                 CoreDefaults.PercentageMax,
                 step: 0.01f,
-                tooltip: SettingsViewUtilities.CachedText("OverHaulers_ArmsImpact_Tooltip"),
-                mutationScope: SettingMutationScope.Topology,
-                notifyOnMutate: false
+                tooltip: SettingsViewUtilities.CachedText("OverHaulers_ArmsImpact_Tooltip")
             );
 
             string legLabel = "OverHaulers_LegsImpact".Translate(settings.anatomyWeightLeg.ToString("P0")).ToString();
@@ -148,9 +144,7 @@ namespace OverHaulers
                 CoreDefaults.PercentageMin,
                 CoreDefaults.PercentageMax,
                 step: 0.01f,
-                tooltip: SettingsViewUtilities.CachedText("OverHaulers_LegsImpact_Tooltip"),
-                mutationScope: SettingMutationScope.Topology,
-                notifyOnMutate: false
+                tooltip: SettingsViewUtilities.CachedText("OverHaulers_LegsImpact_Tooltip")
             );
 
             if (torsoChanged)
@@ -297,27 +291,27 @@ namespace OverHaulers
             ui.Gap(SettingsViewUtilities.ControlGap);
 
             // 1. Torso Region Card
-            ui.SubHeader("OverHaulers_TorsoSystemicHeader".Translate().ToString());
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Breathing".Translate().ToString(), ref settings.torsoPositiveBreathing, ref settings.torsoDeficitBreathing, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_BloodPumping".Translate().ToString(), ref settings.torsoPositiveBlood, ref settings.torsoDeficitBlood, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Moving".Translate().ToString(), ref settings.torsoPositiveMoving, ref settings.torsoDeficitMoving, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Manipulation".Translate().ToString(), ref settings.torsoPositiveManipulation, ref settings.torsoDeficitManipulation, settings.linkSystemicWeights);
+            ui.SubHeader(SettingsViewUtilities.CachedText("OverHaulers_TorsoSystemicHeader"));
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Breathing"), ref settings.torsoPositiveBreathing, ref settings.torsoDeficitBreathing, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_BloodPumping"), ref settings.torsoPositiveBlood, ref settings.torsoDeficitBlood, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Moving"), ref settings.torsoPositiveMoving, ref settings.torsoDeficitMoving, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Manipulation"), ref settings.torsoPositiveManipulation, ref settings.torsoDeficitManipulation, settings.linkSystemicWeights);
             ui.Gap(SettingsViewUtilities.ControlGap);
 
             // 2. Manipulation Limbs Card
-            ui.SubHeader("OverHaulers_ArmSystemicHeader".Translate().ToString());
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Breathing".Translate().ToString(), ref settings.armPositiveBreathing, ref settings.armDeficitBreathing, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_BloodPumping".Translate().ToString(), ref settings.armPositiveBlood, ref settings.armDeficitBlood, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Moving".Translate().ToString(), ref settings.armPositiveMoving, ref settings.armDeficitMoving, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Manipulation".Translate().ToString(), ref settings.armPositiveManipulation, ref settings.armDeficitManipulation, settings.linkSystemicWeights);
+            ui.SubHeader(SettingsViewUtilities.CachedText("OverHaulers_ArmSystemicHeader"));
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Breathing"), ref settings.armPositiveBreathing, ref settings.armDeficitBreathing, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_BloodPumping"), ref settings.armPositiveBlood, ref settings.armDeficitBlood, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Moving"), ref settings.armPositiveMoving, ref settings.armDeficitMoving, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Manipulation"), ref settings.armPositiveManipulation, ref settings.armDeficitManipulation, settings.linkSystemicWeights);
             ui.Gap(SettingsViewUtilities.ControlGap);
 
             // 3. Moving Limbs Card
-            ui.SubHeader("OverHaulers_LegSystemicHeader".Translate().ToString());
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Breathing".Translate().ToString(), ref settings.legPositiveBreathing, ref settings.legDeficitBreathing, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_BloodPumping".Translate().ToString(), ref settings.legPositiveBlood, ref settings.legDeficitBlood, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Moving".Translate().ToString(), ref settings.legPositiveMoving, ref settings.legDeficitMoving, settings.linkSystemicWeights);
-            DrawDualCapacityRow(ref ui, "OverHaulers_Prefix_Manipulation".Translate().ToString(), ref settings.legPositiveManipulation, ref settings.legDeficitManipulation, settings.linkSystemicWeights);
+            ui.SubHeader(SettingsViewUtilities.CachedText("OverHaulers_LegSystemicHeader"));
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Breathing"), ref settings.legPositiveBreathing, ref settings.legDeficitBreathing, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_BloodPumping"), ref settings.legPositiveBlood, ref settings.legDeficitBlood, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Moving"), ref settings.legPositiveMoving, ref settings.legDeficitMoving, settings.linkSystemicWeights);
+            DrawDualCapacityRow(ref ui, SettingsViewUtilities.CachedText("OverHaulers_Prefix_Manipulation"), ref settings.legPositiveManipulation, ref settings.legDeficitManipulation, settings.linkSystemicWeights);
         }
 
         /// <summary>
@@ -357,12 +351,12 @@ namespace OverHaulers
             // 2. Middle: Boost Unit [+]
             Rect boostRect = new Rect(boostX, rowRect.y, unitWidth, 26f);
             bool boostChanged = ui.DrawSliderInputUnit(boostRect, "[+]", ref posValue,
-                CoreDefaults.PercentageMin, CoreDefaults.PercentageMax, step: 0.01f, notifyOnMutate: false);
+                CoreDefaults.PercentageMin, CoreDefaults.PercentageMax, step: 0.01f);
 
             // 3. Right: Deficit Unit [-] (Flush to right margin)
             Rect defRect = new Rect(defX, rowRect.y, unitWidth, 26f);
             bool defChanged = ui.DrawSliderInputUnit(defRect, "[-]", ref defValue,
-                CoreDefaults.PercentageMin, CoreDefaults.PercentageMax, step: 0.01f, notifyOnMutate: false);
+                CoreDefaults.PercentageMin, CoreDefaults.PercentageMax, step: 0.01f);
 
             if (boostChanged || defChanged)
             {

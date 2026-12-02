@@ -203,6 +203,12 @@ namespace OverHaulers
             Expect.True(changed, "Invalid runtime configuration was not reported as modified");
             Expect.True(fixedRuntime.PawnEvictionTimeframeTicks == CoreDefaults.PawnEvictionTimeframeHoursMax * GenDate.TicksPerHour, "Oversized eviction timeframe did not clamp to max");
             Expect.True(fixedRuntime.ReportMetricsIntervalHours == CoreDefaults.ReportMetricsIntervalHoursMin, "Negative report interval did not clamp to min");
+
+            Expect.True(new SettingsSchemaVersion(0, 0) < new SettingsSchemaVersion(1, 0) &&
+                new SettingsSchemaVersion(1, 2) < new SettingsSchemaVersion(1, 10),
+                "SettingsSchemaVersion minor comparison must be numeric rather than lexical");
+            Expect.True(Settings.AreMigrationStepsOrdered(out string migrationError),
+                migrationError ?? "Settings migration steps are out of order");
         }
 
         #endregion

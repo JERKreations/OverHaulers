@@ -57,7 +57,7 @@ namespace OverHaulers
             if (!ReferenceEquals(reviewedPlan.Pawn, harness.SourcePawn) ||
                 reviewedPlan.IntentGeneration != harness.LiveIntentGeneration)
                 throw new InvalidOperationException("The Test Bench plan is stale and must be reviewed again.");
-            if (reviewedPlan.Pawn == null || reviewedPlan.Pawn.Destroyed)
+            if (reviewedPlan.Pawn == null || reviewedPlan.Pawn.Destroyed || reviewedPlan.Pawn.Dead)
                 throw new InvalidOperationException("The reviewed pawn is no longer available.");
             if (!UnityData.IsInMainThread)
                 throw new InvalidOperationException("Live medical outcomes must execute on the main thread.");

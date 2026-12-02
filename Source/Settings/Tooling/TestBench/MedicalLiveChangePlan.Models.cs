@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Verse;
 
@@ -131,7 +132,7 @@ namespace OverHaulers
             Pawn pawn,
             TestSubjectEntry subject,
             int intentGeneration,
-            System.Collections.Generic.List<MedicalLiveChange> changes)
+            List<MedicalLiveChange> changes)
         {
             if (changes == null) throw new ArgumentNullException(nameof(changes));
 

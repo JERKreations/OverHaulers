@@ -119,7 +119,7 @@ namespace OverHaulers
         /// <returns>The fully compiled visual model, or null if off-thread or invalid.</returns>
         public static MassCapacityModel GetDetailedModel(Pawn pawn, float baselineCapacity)
         {
-            if (pawn == null || pawn.thingIDNumber <= 0 || !PawnDataRegistry.CanCarryCaravanMass(pawn) || !UnityData.IsInMainThread)
+            if (!UnityData.IsInMainThread || pawn == null || pawn.thingIDNumber <= 0 || !PawnDataRegistry.CanCarryCaravanMass(pawn))
             {
                 return null;
             }
@@ -183,6 +183,12 @@ namespace OverHaulers
                 currentEvaluatingPawnId = pawnId;
 
                 MassCapacityEvaluationResult result = ViewProjection.InspectAndProjectForPawn(pawn, baselineCapacity, entry.Model);
+
+                if (result.BiologicalBaseline <= 0f && entry.Model.EvaluatedParts.Count == 0)
+                {
+                    entry.IsValid = false;
+                    return null;
+                }
 
                 entry.SolvedOffset = result.SolvedOffset;
                 entry.BaselineCapacity = result.BiologicalBaseline;

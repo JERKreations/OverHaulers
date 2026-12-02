@@ -171,8 +171,8 @@ namespace OverHaulers
             float requiredRadioWidth = Math.Max(SettingsViewUtilities.MeasuredTextWidth(infoLabel), SettingsViewUtilities.MeasuredTextWidth(xRayLabel)) + 30f;
             bool separateRows = requiredRadioWidth + SettingsViewUtilities.CompactGap + exportWidth > halfRightWidth;
             TestSubjectEntry activeSubject = TestBench.ActiveSubject;
-            string subjectLabel = activeSubject?.Label ?? "Subject";
-            string bodyDefName = activeSubject?.BodyDef?.defName ?? "Body";
+            string subjectLabel = activeSubject?.Label ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Subject");
+            string bodyDefName = activeSubject?.BodyDef?.defName ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Body");
             float blockWidth = separateRows ? rightWidth : halfRightWidth;
             float blockX = inner.x + rightX;
 
@@ -314,7 +314,7 @@ namespace OverHaulers
             TestSubjectEntry subject = TestBench.ActiveSubject;
 
             // 1. Reference Subject Picker Button
-            string currentSubjectLabel = subject != null ? subject.Label : "OverHaulers_None".Translate().ToString();
+            string currentSubjectLabel = subject != null ? subject.Label : SettingsViewUtilities.CachedText("OverHaulers_None");
             string subjectButtonLabel = "OverHaulers_TestBench_Subject".Translate(currentSubjectLabel).ToString();
             float subjectButtonHeight = SettingsViewUtilities.ButtonSize(subjectButtonLabel, leftWidth, minHeight: 26f, fixedWidth: leftWidth).y;
             Rect subjectButtonRect = new Rect(inner.x, leftY, leftWidth, subjectButtonHeight);
@@ -338,7 +338,7 @@ namespace OverHaulers
             {
                 speciesTemplate = TopologyLayoutCompiler.GetOrCreateTopologyTemplate(subject.BodyDef);
                 int partCount = speciesTemplate != null ? speciesTemplate.PartCount : subject.BodyDef.AllParts.Count;
-                string modName = subject.ModName ?? "Core";
+                string modName = subject.ModName ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Unknown");
 
                 GameFont origFont = Text.Font;
                 Color origColor = GUI.color;
@@ -1008,7 +1008,13 @@ namespace OverHaulers
                     Rect buttonRect = new Rect(rowRect.xMax - operationSize.x - 2f, rowRect.y, operationSize.x, operationSize.y);
 
                     bool isVirtualAnchor = node.Record != null && node.Record.coverageAbs <= 0f && node.Record != node.Record.body?.corePart;
-                    bool hasOperations = node.Record != null && MedicalCatalog.HasAnyOperationsFor(node.Record.def);
+                    bool hasAnchorModifications = isVirtualAnchor && (
+                        harness.ReplacementDeltas.ContainsKey(node.Record) ||
+                        harness.ImplantDeltas.ContainsKey(node.Record) ||
+                        harness.DamageDeltas.ContainsKey(node.Record) ||
+                        harness.PartStateDeltas.ContainsKey(node.Record));
+                    bool hasOperations = isVirtualAnchor &&
+                        (hasAnchorModifications || MedicalCatalog.HasAnyOperationsForPawnPart(harness.SandboxPawn, node.Record));
 
                     string fullPartLabel = BuildPassiveNodeDisplayString(node, harness, isVirtualAnchor, settings, out Color statusColor);
 
@@ -1069,14 +1075,7 @@ namespace OverHaulers
             Color critColor = settings?.colorCritical ?? PresentationDefaults.ColorCriticalDefault;
             Color boostColor = settings?.colorBoosted ?? PresentationDefaults.ColorBoostedDefault;
 
-            // 1. Virtual Anchor Grey-Box Badge
-            if (isVirtualAnchor)
-            {
-                labelColor = SettingsViewUtilities.DescriptionTextColor;
-                return "OverHaulers_NodeBadge_VirtualAnchor".Translate(node.Label).Colorize(labelColor);
-            }
-
-            // 1b. Inoperable Sub-Socket (Absorbed into an artificial parent limb)
+            // 1. Inoperable Sub-Socket (Absorbed into an artificial parent limb)
             if (node.Record != null && harness.SandboxPawn?.health?.hediffSet != null &&
                 harness.SandboxPawn.health.hediffSet.AncestorHasDirectlyAddedParts(node.Record))
             {
@@ -1100,10 +1099,10 @@ namespace OverHaulers
             // 3. Simulated Replacement (User-Applied Sandbox Delta)
             if (node.Record != null && harness.ReplacementDeltas.TryGetValue(node.Record, out SimulatedModification repl))
             {
-                Color defaultColor = (repl.Efficiency > 1.0f)
-                    ? boostColor
-                    : ReportFormatter.GetMedicalColor(repl.Efficiency);
-                labelColor = ReportFormatter.GetProstheticColor(defaultColor, repl.Efficiency);
+                Color baseColor = (repl.TargetHediff != null && repl.TargetHediff.defaultLabelColor != Color.white)
+                    ? repl.TargetHediff.defaultLabelColor
+                    : (repl.Efficiency > 1.0f ? boostColor : ReportFormatter.GetMedicalColor(repl.Efficiency));
+                labelColor = ReportFormatter.GetProstheticColor(baseColor, repl.Efficiency);
 
                 return "OverHaulers_NodeBadge_Prosthetic".Translate(node.Label, repl.DisplayLabel, ReportFormatter.FormatPercentage(repl.Efficiency, true)).Colorize(labelColor);
             }
@@ -1111,16 +1110,20 @@ namespace OverHaulers
             // 4. Simulated Implant (User-Applied Sandbox Delta)
             if (node.Record != null && harness.ImplantDeltas.TryGetValue(node.Record, out List<SimulatedModification> imps) && imps.Count > 0)
             {
-                labelColor = boostColor;
+                Color baseColor = (imps[0].TargetHediff != null && imps[0].TargetHediff.defaultLabelColor != Color.white)
+                    ? imps[0].TargetHediff.defaultLabelColor
+                    : boostColor;
+                labelColor = ReportFormatter.GetImplantColor(baseColor);
                 return "OverHaulers_NodeBadge_Implant".Translate(node.Label, imps[0].DisplayLabel).Colorize(labelColor);
             }
 
             // 5. Live Colonist Authentic Prosthetic
             if (node.HasProsthetic)
             {
-                labelColor = (node.ProstheticColor != Color.white) 
-                    ? node.ProstheticColor 
-                    : ReportFormatter.GetMedicalColor(node.EfficiencyRating);
+                Color baseColor = (node.ProstheticColor != Color.white)
+                    ? node.ProstheticColor
+                    : (node.EfficiencyRating > 1.0f ? boostColor : ReportFormatter.GetMedicalColor(node.EfficiencyRating));
+                labelColor = ReportFormatter.GetProstheticColor(baseColor, node.EfficiencyRating);
 
                 return "OverHaulers_NodeBadge_Prosthetic".Translate(node.Label, node.ProstheticName, ReportFormatter.FormatPercentage(node.EfficiencyRating, true)).Colorize(labelColor);
             }
@@ -1128,9 +1131,10 @@ namespace OverHaulers
             // 6. Live Colonist Authentic Implant
             if (!string.IsNullOrEmpty(node.AthleticImplantName))
             {
-                labelColor = (node.AthleticImplantColor != Color.white) 
-                    ? node.AthleticImplantColor 
+                Color baseColor = (node.AthleticImplantColor != Color.white)
+                    ? node.AthleticImplantColor
                     : Color.white;
+                labelColor = ReportFormatter.GetImplantColor(baseColor);
 
                 return "OverHaulers_NodeBadge_Implant".Translate(node.Label, node.AthleticImplantName).Colorize(labelColor);
             }
@@ -1142,14 +1146,21 @@ namespace OverHaulers
                 return "OverHaulers_NodeBadge_Missing".Translate(node.Label).Colorize(labelColor);
             }
 
-            // 7. Live Colonist Authentic Wound
+            // 8. Live Colonist Authentic Wound
             if (node.HealthFraction < 1.0f - PawnDataRegistry.EfficiencyEpsilon)
             {
                 labelColor = ReportFormatter.GetMedicalColor(node.HealthFraction);
                 return "OverHaulers_NodeBadge_Wounded".Translate(node.Label, ReportFormatter.FormatPercentage(node.HealthFraction, true)).Colorize(labelColor);
             }
 
-            // 8. Natural Unmodified Tissue
+            // 9. Virtual Anchor Grey-Box Badge (when unmodified)
+            if (isVirtualAnchor)
+            {
+                labelColor = SettingsViewUtilities.DescriptionTextColor;
+                return "OverHaulers_NodeBadge_VirtualAnchor".Translate(node.Label).Colorize(labelColor);
+            }
+
+            // 10. Natural Unmodified Tissue
             labelColor = SettingsViewUtilities.DescriptionTextColor;
             return "OverHaulers_NodeBadge_Natural".Translate(node.Label).Colorize(labelColor);
         }
@@ -1229,7 +1240,7 @@ namespace OverHaulers
 
             for (int i = 0; i < targetRecords.Count; i++)
             {
-                var repls = MedicalCatalog.GetReplacementsFor(harness.SandboxPawn, targetRecords[i]);
+                var repls = MedicalCatalog.GetReplacementsForPawnPart(harness.SandboxPawn, targetRecords[i]);
                 if (repls != null && repls.Count > 0)
                 {
                     for (int j = 0; j < repls.Count; j++)
@@ -1299,7 +1310,7 @@ namespace OverHaulers
                 for (int i = 0; i < targetRecords.Count; i++)
                 {
                     BodyPartRecord currentPart = targetRecords[i];
-                    var repls = MedicalCatalog.GetReplacementsFor(pawn, currentPart);
+                    var repls = MedicalCatalog.GetReplacementsForPawnPart(pawn, currentPart);
                     if (repls == null || repls.Count == 0) continue;
 
                     MedicalOperationEntry selectedOp = default;
@@ -1412,7 +1423,7 @@ namespace OverHaulers
 
                 // 1. Replacements
                 IReadOnlyList<MedicalOperationEntry> availableReplacements =
-                    MedicalCatalog.GetReplacementsFor(pawn, targetPart);
+                    MedicalCatalog.GetReplacementsForPawnPart(pawn, targetPart);
                 if (availableReplacements != null && availableReplacements.Count > 0)
                 {
                     for (int i = 0; i < availableReplacements.Count; i++)
@@ -1437,7 +1448,7 @@ namespace OverHaulers
 
                 // 2. Implants
                 IReadOnlyList<MedicalOperationEntry> availableImplants =
-                    MedicalCatalog.GetImplantsFor(pawn, targetPart);
+                    MedicalCatalog.GetImplantsForPawnPart(pawn, targetPart);
                 if (availableImplants != null && availableImplants.Count > 0)
                 {
                     for (int i = 0; i < availableImplants.Count; i++)

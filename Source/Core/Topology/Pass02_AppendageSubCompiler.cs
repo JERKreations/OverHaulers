@@ -104,7 +104,11 @@ namespace OverHaulers
                     while (parentIdx != -1)
                     {
                         BodyPartRecord parentPart = bodyDef.AllParts[parentIdx];
-                        if (parentPart == corePart || TopologyLayoutCompiler.IsTrunkDef(parentPart.def) || headAncestry[parentIdx] || (parentPart.coverageAbs <= 0f && parentPart != corePart))
+                        if (parentPart == corePart
+                            || template.IsOrgan[parentIdx]
+                            || TopologyLayoutCompiler.IsTrunkDef(parentPart.def)
+                            || headAncestry[parentIdx]
+                            || (parentPart.coverageAbs <= 0f && parentPart != corePart))
                             break;
 
                         PartType currentParentType = resolvedTypes[parentIdx];
@@ -130,11 +134,16 @@ namespace OverHaulers
                 }
             }
 
-            // Top-down sweep: ensure all child segments within a DualLimb branch inherit DualLimb classification
+            // Top-down sweep: ensure untagged/limb child segments within a limb branch inherit unified classification
+            // without overriding explicit BodyPartModExtension overrides or CorePart assignments.
             for (int d = 0; d < partCount; d++)
             {
                 int i = template.DepthSortedIndices[d];
-                if (MedicalClassifier.IsMetabolicOrgan(bodyDef.AllParts[i].def) || headAncestry[i] || (bodyDef.AllParts[i].coverageAbs <= 0f && bodyDef.AllParts[i] != corePart)) continue;
+                BodyPartRecord part = bodyDef.AllParts[i];
+                if (template.IsOrgan[i] || headAncestry[i] || (part.coverageAbs <= 0f && part != corePart)) continue;
+
+                var ext = part.def?.GetCachedModExtension();
+                if (ext != null && ext.partType != PartType.None) continue;
 
                 int parentIdx = parentIndicesArr[i];
                 if (parentIdx != -1)
@@ -142,7 +151,7 @@ namespace OverHaulers
                     PartType parentType = resolvedTypes[parentIdx];
                     if (IsLimbType(parentType))
                     {
-                        if (parentType == PartType.DualLimb)
+                        if (parentType == PartType.DualLimb && resolvedTypes[i] != PartType.CorePart)
                         {
                             resolvedTypes[i] = PartType.DualLimb;
                         }
@@ -162,7 +171,10 @@ namespace OverHaulers
             for (int i = 0; i < partCount; i++)
             {
                 BodyPartRecord part = bodyDef.AllParts[i];
-                if (MedicalClassifier.IsMetabolicOrgan(part.def) || headAncestry[i] || (part.coverageAbs <= 0f && part != corePart)) continue;
+                if (template.IsOrgan[i] || headAncestry[i] || (part.coverageAbs <= 0f && part != corePart)) continue;
+
+                var ext = part.def?.GetCachedModExtension();
+                if (ext != null && ext.partType != PartType.None) continue;
 
                 bool wasLimbTyped = IsLimbType(resolvedTypes[i]);
 
@@ -334,10 +346,9 @@ namespace OverHaulers
         /// <returns>True if the part should be reclassified as a core part; otherwise, false.</returns>
         /// <remarks>
         /// THE "CLAVICLE" PROBLEM:
-        /// In standard RimWorld humanoid anatomy, the Clavicle (collarbone) is grouped under 'Arms'. 
-        /// However, structurally, the collarbone is a stationary anchor bridge transferring arm loads 
-        /// to the core/torso. ShouldReclaimAsCore detects untagged bones that connect limbs to the torso 
-        /// and reclaims them as CorePart, preventing lost collarbones from being misclassified as severed limbs.
+        /// In standard RimWorld humanoid anatomy, the Clavicle (collarbone) is grouped under 'Shoulders'/'Arms' alongside Torso.
+        /// ShouldReclaimAsCore ensures untagged trunk-attached bones with no limb descendants resolve to CorePart,
+        /// while untagged distal children of limb roots (2-segment modded limbs) keep their inherited limb classification.
         /// </remarks>
         private static bool ShouldReclaimAsCore(BodyPartRecord part, int index, int[] parentIndicesArr, PartType[] resolvedTypes)
         {
@@ -359,25 +370,7 @@ namespace OverHaulers
             if (parentIdx == -1) return true;
 
             PartType parentType = resolvedTypes[parentIdx];
-
-            if (parentType == PartType.CorePart || parentType == PartType.None)
-            {
-                return true;
-            }
-
-            if (IsLimbType(parentType))
-            {
-                int grandParentIdx = parentIndicesArr[parentIdx];
-                bool parentIsLimbRoot = grandParentIdx == -1 || 
-                    !IsLimbType(resolvedTypes[grandParentIdx]);
-
-                if (parentIsLimbRoot)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return parentType == PartType.CorePart || parentType == PartType.None;
         }
 
         /// <summary>

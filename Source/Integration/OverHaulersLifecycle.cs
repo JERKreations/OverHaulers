@@ -45,6 +45,7 @@ namespace OverHaulers
             // 2. Begin timed bootstrap sequence
             var watch = System.Diagnostics.Stopwatch.StartNew();
             OHLog.ActivityJournal.BeginSession("OverHaulers_Journal_BootstrapHeader".Translate("...").ToString());
+            LifecycleHooks.RaiseBootstrapJournalOpened();
 
             // DETERMINISTIC BOOTSTRAP SEQUENCE:
             // 1. Stat Adoption & Harmony Compatibility Layer
@@ -271,14 +272,13 @@ namespace OverHaulers
         /// </summary>
         private void TeardownSession()
         {
+            OverHaulersLifecycle.IsCalibrationSweepDone = false;
             LifecycleHooks.RaiseRuntimeResetting();
             LifecycleHooks.RaiseSessionTransitioning();
             OHLog.ActivityJournal.Discard();
 
             PawnDataRegistry.ClearAllCaches();
             PerformanceTelemetry.ResetCounters();
-            DetailedModelRegistry.Clear();
-            InfoCardOverlay.ClearCache();
             SpeciesBaselineCalibration.Reset();
             lastSeenTick = int.MinValue;
             lastReportTick = -1;
@@ -309,13 +309,15 @@ namespace OverHaulers
             int presPurged = DetailedModelRegistry.ActiveEntryCount;
             PawnDataRegistry.ClearAllCaches();
             PerformanceTelemetry.ResetCounters();
-            OHLog.ActivityJournal.RecordBullet("OverHaulers_Event_Snapshot_Cleared".Translate(
-                snapshotPurged,
-                MassSnapshotCache.TableCapacity
-            ).ToString());
 
-            DetailedModelRegistry.Clear();
-            InfoCardOverlay.ClearCache();
+            if (snapshotPurged > 0)
+            {
+                OHLog.ActivityJournal.RecordBullet("OverHaulers_Event_Snapshot_Cleared".Translate(
+                    snapshotPurged,
+                    MassSnapshotCache.TableCapacity
+                ).ToString());
+            }
+
             if (presPurged > 0)
             {
                 OHLog.ActivityJournal.RecordBullet("OverHaulers_Journal_PresentationReset".Translate(

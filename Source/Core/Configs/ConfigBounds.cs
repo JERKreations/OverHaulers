@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace OverHaulers
 {
     /// <summary>
@@ -53,12 +55,14 @@ namespace OverHaulers
         #region 2. THIN PASS-THROUGHS
 
         /// <summary>Clamps a 0 to 1 percentage-style value against <see cref="CoreDefaults.PercentageMin"/> and <see cref="CoreDefaults.PercentageMax"/>.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float ClampPercent(float value, float nanFallback, ref bool changed)
         {
             return ClampFloat(value, nanFallback, CoreDefaults.PercentageMin, CoreDefaults.PercentageMax, ref changed);
         }
 
         /// <summary>Clamps a float into a range without change tracking, for callers that do not report modifications.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float ClampFloatUntracked(float value, float nanFallback, float min, float max)
         {
             bool unused = false;

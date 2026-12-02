@@ -101,19 +101,11 @@ namespace OverHaulers
             // Count the number of children for each part.
             for (int i = 0; i < partCount; i++)
             {
-                BodyPartRecord part = bodyDef.AllParts[i];
-                // Only consider parts that have a parent.
-                if (part.parent != null)
+                int parentIdx = parentIndicesArr[i];
+                if (parentIdx != -1)
                 {
-                    // Get the index of the parent part.
-                    int parentIdx = template.GetPartIndex(part.parent);
-
-                    // If the parent index is valid, increment the child count for the parent.
-                    if (parentIdx != -1)
-                    {
-                        childCounts[parentIdx]++;
-                        totalChildren++;
-                    }
+                    childCounts[parentIdx]++;
+                    totalChildren++;
                 }
             }
 
@@ -131,19 +123,11 @@ namespace OverHaulers
 
             for (int i = 0; i < partCount; i++)
             {
-                BodyPartRecord part = bodyDef.AllParts[i];
-
-                // Only consider parts that have a parent.
-                if (part.parent != null)
+                int parentIdx = parentIndicesArr[i];
+                if (parentIdx != -1)
                 {
-                    int parentIdx = template.GetPartIndex(part.parent);
-
-                    // If the parent index is valid, insert this part into the parent's child buffer.
-                    if (parentIdx != -1)
-                    {
-                        int insertIndex = childOffsets[parentIdx] + fillCursors[parentIdx]++;
-                        childBuffer[insertIndex] = i;
-                    }
+                    int insertIndex = childOffsets[parentIdx] + fillCursors[parentIdx]++;
+                    childBuffer[insertIndex] = i;
                 }
             }
 

@@ -79,6 +79,46 @@ namespace OverHaulers
         }
     }
 
+    /// <summary>Tracks one synthetic damage intent applied to the isolated sandbox pawn.</summary>
+    public sealed class SimulatedDamage
+    {
+        public readonly BodyPartRecord Part;
+        public readonly DamageDef Damage;
+        public readonly Hediff Injury;
+        public readonly float DamageFraction;
+        public readonly float HealthBefore;
+        public readonly float HealthAfter;
+        public readonly float AppliedDamage;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SimulatedDamage"/> class.
+        /// </summary>
+        /// <param name="part">The body part receiving synthetic damage.</param>
+        /// <param name="damage">The damage definition applied.</param>
+        /// <param name="injury">The created injury hediff on the sandbox pawn.</param>
+        /// <param name="damageFraction">The requested remaining-health fraction.</param>
+        /// <param name="healthBefore">The part health prior to damage.</param>
+        /// <param name="healthAfter">The part health after damage.</param>
+        /// <param name="appliedDamage">The net applied health reduction.</param>
+        public SimulatedDamage(
+            BodyPartRecord part,
+            DamageDef damage,
+            Hediff injury,
+            float damageFraction,
+            float healthBefore,
+            float healthAfter,
+            float appliedDamage)
+        {
+            Part = part;
+            Damage = damage;
+            Injury = injury;
+            DamageFraction = damageFraction;
+            HealthBefore = healthBefore;
+            HealthAfter = healthAfter;
+            AppliedDamage = appliedDamage;
+        }
+    }
+
     #endregion
 
     /// <summary>
@@ -114,6 +154,10 @@ namespace OverHaulers
         /// <summary>Worker-backed removals/restorations indexed by target body part.</summary>
         public readonly Dictionary<BodyPartRecord, SimulatedPartStateChange> PartStateDeltas =
             new Dictionary<BodyPartRecord, SimulatedPartStateChange>();
+
+        /// <summary>Synthetic damage intents grouped by their selected body-part record.</summary>
+        public readonly Dictionary<BodyPartRecord, List<SimulatedDamage>> DamageDeltas =
+            new Dictionary<BodyPartRecord, List<SimulatedDamage>>();
 
         /// <summary>Simulated health conditions applied to the sandbox pawn.</summary>
         private readonly List<SimulatedCondition> simulatedConditions = new List<SimulatedCondition>();
@@ -184,36 +228,6 @@ namespace OverHaulers
             SnapshotLivePartEfficiencies();
         }
 
-        /// <summary>Snapshots the genuine runtime part efficiencies from the authentic source colonist.</summary>
-        private void SnapshotLivePartEfficiencies()
-        {
-            livePartEfficiencies.Clear();
-            livePartEfficiencyScales.Clear();
-            if (sourcePawn?.RaceProps?.body != null && sourcePawn.health?.hediffSet != null)
-            {
-                var allParts = sourcePawn.RaceProps.body.AllParts;
-                for (int i = 0; i < allParts.Count; i++)
-                {
-                    BodyPartRecord part = allParts[i];
-                    Hediff_AddedPart addedPart = sourcePawn.health.hediffSet.GetFirstHediffMatchingPart<Hediff_AddedPart>(part);
-                    float defaultEff = addedPart?.def?.addedPartProps?.partEfficiency ?? 1.0f;
-                    float finalEfficiency = MedicalClassifier.GetFinalPartEfficiency(sourcePawn, part, defaultEff);
-                    livePartEfficiencies[part] = finalEfficiency;
-
-                    float headlessEfficiency = headlessPawn?.health?.hediffSet != null
-                        ? PawnCapacityUtility.CalculatePartEfficiency(
-                            headlessPawn.health.hediffSet,
-                            part,
-                            ignoreAddedParts: false)
-                        : defaultEff;
-                    livePartEfficiencyScales[part] =
-                        Math.Abs(headlessEfficiency) > PawnDataRegistry.EfficiencyEpsilon
-                            ? finalEfficiency / headlessEfficiency
-                            : 1.0f;
-                }
-            }
-        }
-
         /// <summary>Rebuilds the underlying headless pawn shell from the currently bound test subject.</summary>
         public virtual void RebuildSandboxPawn()
         {
@@ -260,7 +274,7 @@ namespace OverHaulers
                 PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, true);
                 PruneRemovedConditions();
                 DirtyHealthCache();
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
             }
         }
 
@@ -284,7 +298,7 @@ namespace OverHaulers
                 PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, false);
                 PruneRemovedConditions();
                 DirtyHealthCache();
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
             }
         }
 
@@ -349,7 +363,7 @@ namespace OverHaulers
                         DisplayLabel = label,
                         Efficiency = efficiency
                     };
-                    liveIntentGeneration++;
+                    BumpLiveIntentGeneration();
                 }
 
                 DirtyHealthCache();
@@ -449,7 +463,7 @@ namespace OverHaulers
                                 DisplayLabel = label,
                                 Efficiency = 1.0f
                             });
-                            liveIntentGeneration++;
+                            BumpLiveIntentGeneration();
                         }
                     }
                     catch (Exception ex)
@@ -535,7 +549,7 @@ namespace OverHaulers
                 }
 
                 simulatedConditions.Add(new SimulatedCondition(target, wasExisting, originalSeverity));
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
                 DirtyHealthCache();
             }
         }
@@ -560,7 +574,7 @@ namespace OverHaulers
                 }
 
                 simulatedConditions.Remove(condition);
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
                 DirtyHealthCache();
             }
         }
@@ -623,7 +637,7 @@ namespace OverHaulers
             using (EnterSafetyFallbackScope())
             {
                 condition.Hediff.Severity = severity;
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
                 DirtyHealthCache();
             }
         }
@@ -675,7 +689,7 @@ namespace OverHaulers
                 CleanDeltasRecursive(part);
                 PruneRemovedConditions();
                 DirtyHealthCache();
-                liveIntentGeneration++;
+                BumpLiveIntentGeneration();
             }
         }
 
@@ -683,7 +697,113 @@ namespace OverHaulers
 
         #endregion
 
-        #region 7. PRIVATE HELPERS & DELTA CLEANING
+        #region 7. TEST BENCH DATA SOURCE & EVALUATION ACCESSORS
+
+        /// <summary>
+        /// Resolves the effective biological or prosthetic efficiency for a body part on the sandbox pawn.
+        /// Resolves native current efficiency for damaged/simulated parts and preserves authentic live state for untouched parts.
+        /// </summary>
+        /// <param name="part">The body part for which to resolve the effective efficiency.</param>
+        /// <param name="defaultRatedEfficiency">The default rated efficiency for the body part, used if no live or modified data is available.</param>
+        public float GetEffectivePartEfficiency(BodyPartRecord part, float defaultRatedEfficiency)
+        {
+            if (part == null) return defaultRatedEfficiency;
+
+            if ((ReplacementDeltas.ContainsKey(part) || DamageDeltas.ContainsKey(part)) &&
+                headlessPawn?.health?.hediffSet != null)
+            {
+                float currentEfficiency = PawnCapacityUtility.CalculatePartEfficiency(
+                    headlessPawn.health.hediffSet,
+                    part,
+                    ignoreAddedParts: false);
+
+                if (!HasSyntheticReplacementAtOrAbove(part) &&
+                    !HasPendingNaturalRestorationAtOrAbove(part) &&
+                    livePartEfficiencyScales.TryGetValue(part, out float scale))
+                {
+                    currentEfficiency *= scale;
+                }
+                return currentEfficiency;
+            }
+
+            // 1. If unmodified and cloned from an active live colonist, return the authentic snapshotted live rating
+            if (livePartEfficiencies.TryGetValue(part, out float liveEff))
+            {
+                return liveEff;
+            }
+
+            // 2. Otherwise (clean species archetype), return rated biological potential
+            return defaultRatedEfficiency;
+        }
+
+        /// <summary>
+        /// Resolves the effective performance level for a systemic pawn capacity.
+        /// When unmodified, mirrors the authentic source colonist's capacities (e.g. 50% manipulation during limb training).
+        /// </summary>
+        /// <param name="capacity">The systemic pawn capacity to evaluate.</param>
+        /// <returns>The effective capacity level, considering both live state and simulated modifications.</returns>
+        public float GetEffectiveCapacityLevel(PawnCapacityDef capacity)
+        {
+            if (!HasModifications && sourcePawn != null)
+            {
+                return MedicalClassifier.GetCapacityLevel(sourcePawn, capacity);
+            }
+
+            using (EnterSafetyFallbackScope())
+            {
+                return MedicalClassifier.GetCapacityLevel(headlessPawn, capacity);
+            }
+        }
+
+        /// <summary>
+        /// Creates an unboxed struct data source adapting this harness into the solver pipeline.
+        /// </summary>
+        public SandboxAnatomicalSource CreateDataSource()
+        {
+            return new SandboxAnatomicalSource(this);
+        }
+
+        #endregion
+
+        #region 8. PRIVATE HELPERS & DELTA CLEANING
+
+        /// <summary>Snapshots the genuine runtime part efficiencies from the authentic source colonist.</summary>
+        private void SnapshotLivePartEfficiencies()
+        {
+            livePartEfficiencies.Clear();
+            livePartEfficiencyScales.Clear();
+            if (sourcePawn?.RaceProps?.body != null && sourcePawn.health?.hediffSet != null)
+            {
+                var allParts = sourcePawn.RaceProps.body.AllParts;
+                for (int i = 0; i < allParts.Count; i++)
+                {
+                    BodyPartRecord part = allParts[i];
+                    Hediff_AddedPart addedPart = sourcePawn.health.hediffSet.GetFirstHediffMatchingPart<Hediff_AddedPart>(part);
+                    float defaultEff = addedPart?.def?.addedPartProps?.partEfficiency ?? 1.0f;
+                    float finalEfficiency = MedicalClassifier.GetFinalPartEfficiency(sourcePawn, part, defaultEff);
+                    livePartEfficiencies[part] = finalEfficiency;
+
+                    float headlessEfficiency = headlessPawn?.health?.hediffSet != null
+                        ? PawnCapacityUtility.CalculatePartEfficiency(
+                            headlessPawn.health.hediffSet,
+                            part,
+                            ignoreAddedParts: false)
+                        : defaultEff;
+                    livePartEfficiencyScales[part] =
+                        Math.Abs(headlessEfficiency) > PawnDataRegistry.EfficiencyEpsilon
+                            ? finalEfficiency / headlessEfficiency
+                            : 1.0f;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Increments the live intent generation counter whenever sandbox surgical, condition, or damage intents change.
+        /// </summary>
+        private void BumpLiveIntentGeneration()
+        {
+            liveIntentGeneration++;
+        }
 
         /// <summary>
         /// Determines whether the specified candidate body part is the same as or a descendant of the given root body part.
@@ -698,6 +818,38 @@ namespace OverHaulers
             {
                 if (curr == root) return true;
                 curr = curr.parent;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Determines whether there is a synthetic replacement for the specified body part or any of its ancestors.
+        /// </summary>
+        /// <param name="part">The body part to check for synthetic replacements.</param>
+        /// <returns>True if there is a synthetic replacement for the specified body part or any of its ancestors; otherwise, false.</returns>
+        private bool HasSyntheticReplacementAtOrAbove(BodyPartRecord part)
+        {
+            for (BodyPartRecord cursor = part; cursor != null; cursor = cursor.parent)
+            {
+                if (ReplacementDeltas.ContainsKey(cursor)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Determines whether there is a pending natural restoration for the specified body part or any of its ancestors.
+        /// </summary>
+        /// <param name="part">The body part to check for pending natural restoration.</param>
+        /// <returns>True if there is a pending natural restoration for the specified body part or any of its ancestors; otherwise, false.</returns>
+        private bool HasPendingNaturalRestorationAtOrAbove(BodyPartRecord part)
+        {
+            for (BodyPartRecord cursor = part; cursor != null; cursor = cursor.parent)
+            {
+                if (PartStateDeltas.TryGetValue(cursor, out SimulatedPartStateChange state) &&
+                    !state.IsRemoval)
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -746,97 +898,7 @@ namespace OverHaulers
             DamageDeltas.Clear();
             PartStateDeltas.Clear();
             simulatedConditions.Clear();
-            liveIntentGeneration++;
-        }
-
-        #endregion
-
-        #region 8. TEST BENCH DATA SOURCE & EVALUATION ACCESSORS
-
-        /// <summary>
-        /// Resolves the effective biological or prosthetic efficiency for a body part on the sandbox pawn.
-        /// Resolves native current efficiency for damaged/simulated parts and preserves authentic live state for untouched parts.
-        /// </summary>
-        /// <param name="part">The body part for which to resolve the effective efficiency.</param>
-        /// <param name="defaultRatedEfficiency">The default rated efficiency for the body part, used if no live or modified data is available.</param>
-        public float GetEffectivePartEfficiency(BodyPartRecord part, float defaultRatedEfficiency)
-        {
-            if (part == null) return defaultRatedEfficiency;
-
-            if ((ReplacementDeltas.ContainsKey(part) || DamageDeltas.ContainsKey(part)) &&
-                headlessPawn?.health?.hediffSet != null)
-            {
-                float currentEfficiency = PawnCapacityUtility.CalculatePartEfficiency(
-                    headlessPawn.health.hediffSet,
-                    part,
-                    ignoreAddedParts: false);
-
-                if (!HasSyntheticReplacementAtOrAbove(part) &&
-                    !HasPendingNaturalRestorationAtOrAbove(part) &&
-                    livePartEfficiencyScales.TryGetValue(part, out float scale))
-                {
-                    currentEfficiency *= scale;
-                }
-                return currentEfficiency;
-            }
-
-            // 1. If unmodified and cloned from an active live colonist, return the authentic snapshotted live rating
-            if (livePartEfficiencies.TryGetValue(part, out float liveEff))
-            {
-                return liveEff;
-            }
-
-            // 2. Otherwise (clean species archetype), return rated biological potential
-            return defaultRatedEfficiency;
-        }
-
-        private bool HasSyntheticReplacementAtOrAbove(BodyPartRecord part)
-        {
-            for (BodyPartRecord cursor = part; cursor != null; cursor = cursor.parent)
-            {
-                if (ReplacementDeltas.ContainsKey(cursor)) return true;
-            }
-            return false;
-        }
-
-        private bool HasPendingNaturalRestorationAtOrAbove(BodyPartRecord part)
-        {
-            for (BodyPartRecord cursor = part; cursor != null; cursor = cursor.parent)
-            {
-                if (PartStateDeltas.TryGetValue(cursor, out SimulatedPartStateChange state) &&
-                    !state.IsRemoval)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Resolves the effective performance level for a systemic pawn capacity.
-        /// When unmodified, mirrors the authentic source colonist's capacities (e.g. 50% manipulation during limb training).
-        /// </summary>
-        /// <param name="capacity">The systemic pawn capacity to evaluate.</param>
-        /// <returns>The effective capacity level, considering both live state and simulated modifications.</returns>
-        public float GetEffectiveCapacityLevel(PawnCapacityDef capacity)
-        {
-            if (!HasModifications && sourcePawn != null)
-            {
-                return MedicalClassifier.GetCapacityLevel(sourcePawn, capacity);
-            }
-
-            using (EnterSafetyFallbackScope())
-            {
-                return MedicalClassifier.GetCapacityLevel(headlessPawn, capacity);
-            }
-        }
-
-        /// <summary>
-        /// Creates an unboxed struct data source adapting this harness into the solver pipeline.
-        /// </summary>
-        public SandboxAnatomicalSource CreateDataSource()
-        {
-            return new SandboxAnatomicalSource(this);
+            BumpLiveIntentGeneration();
         }
 
         #endregion
@@ -943,7 +1005,9 @@ namespace OverHaulers
         /// <param name="workspace">The anatomical workspace to populate with pathology data.</param>
         /// <param name="populateColdMetadata">Whether to populate cold metadata during ingress.</param>
         /// <remarks>
-        /// This method only ingresses authentic pathology from the sandbox pawn or source colonist and does not consider synthetic damage.
+        /// When unmodified, pathology is ingressed directly from the live source pawn if present.
+        /// When simulated edits are active, pathology is ingressed from the isolated sandbox pawn, including simulated surgeries,
+        /// conditions, and synthetic damage.
         /// </remarks>
         public void IngressPathology(AnatomicalWorkspace workspace, bool populateColdMetadata)
         {

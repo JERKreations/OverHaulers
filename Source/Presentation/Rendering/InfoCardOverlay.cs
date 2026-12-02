@@ -171,6 +171,8 @@ namespace OverHaulers
         /// </summary>
         public static void ClearCache()
         {
+            if (!UnityData.IsInMainThread) return;
+
             LruCacheNode curr = lruHead;
             while (curr != null)
             {

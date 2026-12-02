@@ -60,6 +60,15 @@ namespace OverHaulers
 
         #region 2. ACTIVE STAT BANNER & VERIFICATION ENGINE
 
+        private struct VerificationGuide
+        {
+            public string StatusTitle;
+            public Color StatusColor;
+            public string DisplayLine;
+            public string GearLine;
+            public string ConfirmLine;
+        }
+
         /// <summary>
         /// Draws the active stat readout banner in the settings UI.
         /// </summary>
@@ -90,20 +99,6 @@ namespace OverHaulers
             }
 
             ui.Y += 32f;
-        }
-
-        /// <summary>
-        /// Draws the verification guide card in the settings UI.
-        /// </summary>
-        /// <param name="ui">The settings layout to draw the card in.</param>
-        /// <param name="guide">The verification guide containing the information to display.</param>
-        private struct VerificationGuide
-        {
-            public string StatusTitle;
-            public Color StatusColor;
-            public string DisplayLine;
-            public string GearLine;
-            public string ConfirmLine;
         }
 
         /// <summary>
@@ -156,7 +151,7 @@ namespace OverHaulers
             }
 
             // Case 3: Third-party stat mod active while running un-adopted native card (Forced Standalone or unscanned/AUTO unlisted stat) -> multiple cards
-            if (hasExternalStatCards && (isForcedStandalone || !IntegrationPipeline.IsForeignStatAdopted))
+            if (hasExternalStatCards)
             {
                 string confirmKey = isForcedStandalone
                     ? "OverHaulers_Verify_SideBySide_Confirm"
@@ -203,7 +198,6 @@ namespace OverHaulers
             float hGear;
             float hConfirm;
 
-            Text.Font = GameFont.Tiny;
             try
             {
                 hDisplay = Math.Max(18f, Text.CalcHeight(guide.DisplayLine, valueWidth));

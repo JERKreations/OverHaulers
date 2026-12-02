@@ -5,6 +5,8 @@
   <!-- [SEC-11.A] TEST BENCH HEADER & ACTIONS                                    -->
   <!-- ========================================================================= -->
   <OverHaulers_TestBench_Header>Interactive Anatomical Test Bench</OverHaulers_TestBench_Header>
+  <OverHaulers_ToolingDialog_VerboseBreakdown>Expand All Details on Info Cards</OverHaulers_ToolingDialog_VerboseBreakdown>
+  <OverHaulers_ToolingDialog_VerboseBreakdown_Tooltip>Shows all body parts on the info card. Details omitted from the standard breakdown appear in muted italics; links remain limited to relevant items. NOTE: This also expands the live in-game info card.</OverHaulers_ToolingDialog_VerboseBreakdown_Tooltip>
   <OverHaulers_TestBench_Subject>Subject: {0} ▼</OverHaulers_TestBench_Subject>
   <OverHaulers_TestBench_SubjectLiveTag>BodySize {0}x • {1}</OverHaulers_TestBench_SubjectLiveTag>
   <OverHaulers_TestBench_ActiveTopology>Topology: {0} ({1} parts) • Mod: {2}</OverHaulers_TestBench_ActiveTopology>

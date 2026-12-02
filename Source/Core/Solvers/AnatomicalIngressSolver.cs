@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using RimWorld;
 using Verse;
 
@@ -33,9 +34,23 @@ namespace OverHaulers
     {
         #region 1. STATIC SCRATCHPADS & POOLS
 
-        // Detailed-model ingress only runs on the main thread (MassCapacitySolver -> PawnDataRegistry cache-miss path).
-        private static readonly List<PawnCapacityUtility.CapacityImpactor> pooledImpactors =
-            new List<PawnCapacityUtility.CapacityImpactor>(16);
+        [ThreadStatic]
+        private static List<PawnCapacityUtility.CapacityImpactor> threadPooledImpactors;
+
+        /// <summary>
+        /// Acquires the current thread's reusable capacity-impactor scratch list.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static List<PawnCapacityUtility.CapacityImpactor> GetThreadImpactors()
+        {
+            List<PawnCapacityUtility.CapacityImpactor> impactors = threadPooledImpactors;
+            if (impactors == null)
+            {
+                impactors = new List<PawnCapacityUtility.CapacityImpactor>(16);
+                threadPooledImpactors = impactors;
+            }
+            return impactors;
+        }
 
         #endregion
 
@@ -64,20 +79,24 @@ namespace OverHaulers
             StampLiveHediffs(pawn, safeHediffs, workspace, populateColdMetadata, source);
 
             // Stage 2: Unified Topological Graph Sweeps
-            FinalizeTopologicalSweeps(pawn, workspace, populateColdMetadata, source);
+            FinalizeTopologicalSweeps(workspace, populateColdMetadata, source);
         }
 
         /// <summary>
         /// Secondary entry point for raw <see cref="Pawn"/> inspection without a pre-built data source.
-        /// Thin hand-off wrapping the pawn in a stack <see cref="PawnAnatomicalSource"/>.
+        /// Thin inlined hand-off wrapping the pawn in a stack <see cref="PawnAnatomicalSource"/>.
         /// </summary>
+        /// <param name="pawn">The pawn whose hediff set is being translated.</param>
+        /// <param name="safeHediffs">The list of hediffs considered safe for translation.</param>
+        /// <param name="workspace">The anatomical workspace to be updated.</param>
+        /// <param name="populateColdMetadata">Indicates whether UI properties should be compiled during translation.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void IngressLivePawnPathology(
             Pawn pawn,
             List<Hediff> safeHediffs,
             AnatomicalWorkspace workspace,
             bool populateColdMetadata = false)
         {
-            if (pawn == null || safeHediffs == null || workspace == null) return;
             IngressSourcePathology(pawn, safeHediffs, workspace, populateColdMetadata, new PawnAnatomicalSource(pawn));
         }
 
@@ -112,19 +131,20 @@ namespace OverHaulers
             // Ingress Native Consciousness Impactors at the translation boundary
             if (populateColdMetadata && consciousnessIsDropped && pawn.health?.hediffSet != null)
             {
-                pooledImpactors.Clear();
+                List<PawnCapacityUtility.CapacityImpactor> impactors = GetThreadImpactors();
+                impactors.Clear();
                 try
                 {
                     PawnCapacityUtility.CalculateCapacityLevel(
                         pawn.health.hediffSet,
                         PawnCapacityDefOf.Consciousness,
-                        pooledImpactors
+                        impactors
                     );
 
                     // Ingress each native consciousness impactor
-                    for (int j = 0; j < pooledImpactors.Count; j++)
+                    for (int j = 0; j < impactors.Count; j++)
                     {
-                        workspace.AddSystemicAilmentUnique(pooledImpactors[j].Readable(pawn));
+                        workspace.AddSystemicAilmentUnique(impactors[j].Readable(pawn));
                     }
                 }
                 catch (Exception ex)
@@ -136,7 +156,7 @@ namespace OverHaulers
                 finally
                 {
                     // Memory leak guard: immediately release references to pawns and hediffs from static list
-                    pooledImpactors.Clear();
+                    impactors.Clear();
                 }
             }
 
@@ -244,8 +264,10 @@ namespace OverHaulers
         /// <summary>
         /// Finalizes the topological sweeps of the anatomical workspace, updating part states and efficiencies based on the pawn's current condition.
         /// </summary>
+        /// <param name="workspace">The anatomical workspace to be updated.</param>
+        /// <param name="populateColdMetadata">Indicates whether UI properties should be compiled during translation.</param>
+        /// <param name="source">The anatomical data source providing part health and efficiency information.</param>
         private static void FinalizeTopologicalSweeps<TSource>(
-            Pawn pawn,
             AnatomicalWorkspace workspace,
             bool populateColdMetadata,
             TSource source) where TSource : struct, IAnatomicalDataSource

@@ -31,7 +31,6 @@ namespace OverHaulers
         // When true, InfoCard instances are forced to display all grouping details regardless of part states and health conditions.
         public const bool VerboseBreakdown = false;
         public const bool ProstheticColorOverride = false;
-        public const bool CustomProstheticPalette = false;
 
         #endregion
 
@@ -39,10 +38,15 @@ namespace OverHaulers
 
         public const PalettePreset DefaultPalettePreset = PalettePreset.Default;
 
-        // Default colour palette.
+        // Default health colour palette.
         public static readonly Color ColorHealthyDefault = new Color(0.90f, 0.90f, 0.90f);
         public static readonly Color ColorCriticalDefault = new Color(0.90f, 0.33f, 0.33f);
         public static readonly Color ColorBoostedDefault = new Color(0.40f, 0.82f, 1.00f);
+
+        // Default prosthetic colour palette.
+        public static readonly Color ProstheticColorHealthyDefault = ColorHealthyDefault;
+        public static readonly Color ProstheticColorCriticalDefault = new Color(0.75f, 0.45f, 0.25f);
+        public static readonly Color ProstheticColorBoostedDefault = new Color(0.50f, 0.50f, 0.90f);
 
         // Deuteranopia colour palette.
         public static readonly Color ColorHealthyDeuteranopia = new Color(0.35f, 0.70f, 0.90f);
@@ -58,6 +62,78 @@ namespace OverHaulers
         public static readonly Color ColorHealthyHighContrast = new Color(1.00f, 1.00f, 1.00f);
         public static readonly Color ColorCriticalHighContrast = new Color(0.45f, 0.45f, 0.45f);
         public static readonly Color ColorBoostedHighContrast = new Color(1.00f, 0.85f, 0.20f);
+
+        #endregion
+
+        #region 3. [SEC-10] PRESET COLOUR RESOLUTION
+
+        /// <summary>
+        /// Resolves the three-stop colours for a medical health palette preset, falling back to health defaults for Custom.
+        /// </summary>
+        public static void ResolveHealthPresetColors(
+            PalettePreset preset,
+            out Color critical,
+            out Color healthy,
+            out Color boosted)
+        {
+            if (!TryResolveAccessibilityPresetColors(preset, out critical, out healthy, out boosted))
+            {
+                critical = ColorCriticalDefault;
+                healthy = ColorHealthyDefault;
+                boosted = ColorBoostedDefault;
+            }
+        }
+
+        /// <summary>
+        /// Resolves the three-stop colours for a prosthetic efficiency palette preset, falling back to prosthetic defaults for Custom.
+        /// </summary>
+        public static void ResolveProstheticPresetColors(
+            PalettePreset preset,
+            out Color critical,
+            out Color healthy,
+            out Color boosted)
+        {
+            if (!TryResolveAccessibilityPresetColors(preset, out critical, out healthy, out boosted))
+            {
+                critical = ProstheticColorCriticalDefault;
+                healthy = ProstheticColorHealthyDefault;
+                boosted = ProstheticColorBoostedDefault;
+            }
+        }
+
+        /// <summary>
+        /// Resolves shared colourblind-safe and high-contrast accessibility preset stops.
+        /// </summary>
+        private static bool TryResolveAccessibilityPresetColors(
+            PalettePreset preset,
+            out Color critical,
+            out Color healthy,
+            out Color boosted)
+        {
+            switch (preset)
+            {
+                case PalettePreset.Deuteranopia:
+                    critical = ColorCriticalDeuteranopia;
+                    healthy = ColorHealthyDeuteranopia;
+                    boosted = ColorBoostedDeuteranopia;
+                    return true;
+                case PalettePreset.Tritanopia:
+                    critical = ColorCriticalTritanopia;
+                    healthy = ColorHealthyTritanopia;
+                    boosted = ColorBoostedTritanopia;
+                    return true;
+                case PalettePreset.HighContrast:
+                    critical = ColorCriticalHighContrast;
+                    healthy = ColorHealthyHighContrast;
+                    boosted = ColorBoostedHighContrast;
+                    return true;
+                default:
+                    critical = default(Color);
+                    healthy = default(Color);
+                    boosted = default(Color);
+                    return false;
+            }
+        }
 
         #endregion
     }

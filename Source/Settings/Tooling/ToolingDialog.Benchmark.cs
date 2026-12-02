@@ -179,7 +179,9 @@ namespace OverHaulers
         private static string FormatBenchmarkRampCell(double milliseconds)
         {
             double percent = milliseconds / BenchmarkRunner.FrameBudgetMs60Fps * 100.0;
-            return milliseconds.ToString("F2", CultureInfo.InvariantCulture) + " ms  (" + percent.ToString("F1", CultureInfo.InvariantCulture) + "%)";
+            return "OverHaulers_Benchmark_RampCell".Translate(
+                milliseconds.ToString("F2", CultureInfo.InvariantCulture),
+                percent.ToString("F1", CultureInfo.InvariantCulture)).ToString();
         }
 
         #endregion

@@ -30,59 +30,36 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Verifies that writing and reading various floating-point offsets (including extremes and negative values) returns exact bit-level values.
+        /// Verifies SnapshotTable contract basics: float bit-level round-trip, neutral defaults for unknown and
+        /// non-positive IDs, non-expanding overwrites, single-key eviction, and full table reset.
         /// </summary>
         /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
-        /// <remarks>
-        /// This check ensures that the SnapshotTable correctly packs and unpacks floating-point offsets,
-        /// preserving exact bit-level values for a variety of test cases including extreme and negative values.
-        /// </remarks>
-        private static void CheckPackUnpack(SelfCheckContext ctx)
+        private static void CheckSnapshotTableBasics(SelfCheckContext ctx)
         {
             SnapshotTable table = new SnapshotTable(TestCapacity, forwardTelemetry: false, minimumCapacity: TestCapacity);
-            float[] samples = { 0f, -12.5f, 123456.78f, -0.0001f, 0.001f, 9999.99f };
 
+            // Unknown and non-positive IDs return 0 and are never stored
+            Expect.Equal(0f, table.GetOffsetThreadSafe(42), "offset of unknown pawn");
+            table.WriteState(0, 5f);
+            table.WriteState(-7, 5f);
+            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after writing non-positive IDs");
+            Expect.Equal(0f, table.GetOffsetThreadSafe(-7), "offset of negative ID");
+            Expect.True(!table.Evict(-7), "evicting a negative ID must report false");
+
+            // Float bit-level round-trip across extremes and negatives
+            float[] samples = { 0f, -12.5f, 123456.78f, -0.0001f, 0.001f, 9999.99f };
             for (int i = 0; i < samples.Length; i++)
             {
                 int id = 500 + i;
                 table.WriteState(id, samples[i]);
                 Expect.Equal(samples[i], table.GetOffsetThreadSafe(id), "stored float offset for id " + id);
             }
-        }
 
-        /// <summary>
-        /// Verifies that unknown and non-positive pawn IDs read as a neutral offset and are never stored.
-        /// </summary>
-        /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
-        /// <remarks>
-        /// This check ensures that the SnapshotTable returns a neutral offset for unknown or non-positive pawn IDs.
-        /// It also verifies that such IDs are never stored and that eviction attempts for them report false.
-        /// </remarks>
-        private static void CheckNeutralDefaults(SelfCheckContext ctx)
-        {
-            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
+            table.Reset();
+            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after reset");
+            Expect.Equal(0f, table.GetOffsetThreadSafe(501), "offset after reset");
 
-            Expect.Equal(0f, table.GetOffsetThreadSafe(42), "offset of unknown pawn");
-
-            table.WriteState(0, 5f);
-            table.WriteState(-7, 5f);
-            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after writing non-positive IDs");
-            Expect.Equal(0f, table.GetOffsetThreadSafe(-7), "offset of negative ID");
-            Expect.True(!table.Evict(-7), "evicting a negative ID must report false");
-        }
-
-        /// <summary>
-        /// Verifies that a written value reads back and overwriting replaces it without growing occupancy.
-        /// </summary>
-        /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
-        /// <remarks>
-        /// This check validates that writing a value to the SnapshotTable and subsequently overwriting it behaves correctly.
-        /// It ensures that the occupancy count does not increase when an existing key is overwritten and that distinct keys are tracked separately.
-        /// </remarks>
-        private static void CheckWriteOverwriteRead(SelfCheckContext ctx)
-        {
-            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
-
+            // Write, overwrite without growing occupancy, and evict
             table.WriteState(10, 7.5f);
             Expect.Equal(7.5f, table.GetOffsetThreadSafe(10), "offset after write");
             Expect.Equal(1, table.OccupiedSlotsCount, "occupancy after first write");
@@ -94,30 +71,16 @@ namespace OverHaulers
             table.WriteState(11, 4f);
             Expect.Equal(4f, table.GetOffsetThreadSafe(11), "offset for distinct key");
             Expect.Equal(2, table.OccupiedSlotsCount, "occupancy after second distinct write");
-        }
 
-        /// <summary>
-        /// Verifies that eviction removes an entry, reports missing keys correctly, and that a reset empties the table.
-        /// </summary>
-        /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
-        /// <remarks>
-        /// This check ensures that eviction correctly removes entries and that the table accurately reports missing keys.
-        /// It also verifies that resetting the table clears all entries and resets occupancy to zero.
-        /// </remarks>
-        private static void CheckEvictAndReset(SelfCheckContext ctx)
-        {
-            SnapshotTable table = new SnapshotTable(TestCapacity, minimumCapacity: TestCapacity);
-
-            table.WriteState(20, 1f);
-            Expect.True(table.Evict(20), "evicting a present key must report true");
-            Expect.Equal(0f, table.GetOffsetThreadSafe(20), "offset after eviction");
-            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after eviction");
-            Expect.True(!table.Evict(20), "evicting a missing key must report false");
+            Expect.True(table.Evict(10), "evicting a present key must report true");
+            Expect.Equal(0f, table.GetOffsetThreadSafe(10), "offset after eviction");
+            Expect.Equal(1, table.OccupiedSlotsCount, "occupancy after single eviction");
+            Expect.True(!table.Evict(10), "evicting a missing key must report false");
 
             for (int id = 1; id <= 50; id++) table.WriteState(id, id);
             table.Reset();
-            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after reset");
-            Expect.Equal(0f, table.GetOffsetThreadSafe(25), "offset after reset");
+            Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after bulk reset");
+            Expect.Equal(0f, table.GetOffsetThreadSafe(25), "offset after bulk reset");
         }
 
         /// <summary>

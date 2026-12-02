@@ -117,7 +117,7 @@ namespace OverHaulers
 
             // 1. Header Title
             Text.Font = GameFont.Medium;
-            Widgets.Label(new Rect(inRect.x, y, inRect.width - 36f, HeaderHeight), "OverHaulers_PickerTitle".Translate());
+            Widgets.Label(new Rect(inRect.x, y, inRect.width - 36f, HeaderHeight), SettingsViewUtilities.CachedText("OverHaulers_PickerTitle"));
             Text.Font = GameFont.Small;
             y += HeaderHeight + SettingsViewUtilities.ControlGap;
 
@@ -254,7 +254,7 @@ namespace OverHaulers
                 {
                     Text.Anchor = TextAnchor.MiddleCenter;
                     GUI.color = Color.gray;
-                    Widgets.Label(rect, "OverHaulers_NoSearchResults".Translate());
+                    Widgets.Label(rect, SettingsViewUtilities.CachedText("OverHaulers_NoSearchResults"));
                 }
                 finally
                 {
@@ -385,7 +385,7 @@ namespace OverHaulers
                 return "OverHaulers_TestBench_SubjectLiveTag".Translate(ReportFormatter.FormatAdaptive(safeBodySize, true), ReportFormatter.FormatMass(finalMass, true, false)).ToString();
             }
 
-            string bodyName = entry.BodyDef?.defName ?? "Body";
+            string bodyName = entry.BodyDef?.defName ?? SettingsViewUtilities.CachedText("OverHaulers_Fallback_Body");
 
             switch (currentDimension)
             {

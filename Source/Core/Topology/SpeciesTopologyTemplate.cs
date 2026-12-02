@@ -154,28 +154,6 @@ namespace OverHaulers
         /// </remarks>
         public SpeciesTopologyTemplate(BodyDef bodyDef)
         {
-            int currentPartsCount = bodyDef.AllParts.Count;
-            int currentMax;
-            
-            // BREAKPOINT ANCHOR: Global Max Part Count Atomic High-Water CAS Loop
-            // WorkspacePool uses this high-water mark to pre-size thread-local buffers and reduce later growth.
-            do
-            {
-                currentMax = TopologyLayoutCompiler.globalMaxPartCount;
-                if (currentPartsCount <= currentMax) break;
-            }
-            // Attempt to update the global maximum part count if the current body has more parts.
-            while (System.Threading.Interlocked.CompareExchange(
-                ref TopologyLayoutCompiler.globalMaxPartCount, 
-                currentPartsCount, 
-                currentMax) != currentMax);
-
-            // Update the global maximum part body definition name if the current body has the new maximum part count.
-            if (TopologyLayoutCompiler.globalMaxPartCount == currentPartsCount)
-            {
-                TopologyLayoutCompiler.globalMaxPartBodyDefName = bodyDef.defName ?? "Unknown";
-            }
-
             PartCount = bodyDef.AllParts.Count;
             CorePart = bodyDef.corePart;
 
@@ -215,12 +193,29 @@ namespace OverHaulers
 
                 BodyPartRecord part = bodyDef.AllParts[i];
                 HitPoints[i] = part.def != null ? part.def.hitPoints : 0;
-                TagsDisplay[i] = (part.def?.tags != null && part.def.tags.Count > 0)
-                    ? string.Join(", ", part.def.tags.ConvertAll(t => t.defName))
-                    : string.Empty;
-                GroupsDisplay[i] = (part.groups != null && part.groups.Count > 0)
-                    ? string.Join(", ", part.groups.ConvertAll(g => g.defName))
-                    : string.Empty;
+
+                if (part.def?.tags != null && part.def.tags.Count > 0)
+                {
+                    TagsDisplay[i] = part.def.tags.Count == 1
+                        ? (part.def.tags[0]?.defName ?? string.Empty)
+                        : string.Join(", ", part.def.tags.ConvertAll(t => t.defName));
+                }
+                else
+                {
+                    TagsDisplay[i] = string.Empty;
+                }
+
+                if (part.groups != null && part.groups.Count > 0)
+                {
+                    GroupsDisplay[i] = part.groups.Count == 1
+                        ? (part.groups[0]?.defName ?? string.Empty)
+                        : string.Join(", ", part.groups.ConvertAll(g => g.defName));
+                }
+                else
+                {
+                    GroupsDisplay[i] = string.Empty;
+                }
+
                 RootPartIndex[i] = -1;
                 SiblingCount[i] = 1;
             }

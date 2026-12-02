@@ -13,10 +13,14 @@ namespace OverHaulers
     /// </summary>
     public class MassCapacityStatPart : StatPart
     {
+        #region 1. STATIC RE-ENTRANCY GUARD
+
         [ThreadStatic]
         private static bool isTransforming;
 
-        #region 1. ACTIVE VALUE TRANSFORM (ADOPTED STAT INTEGRATION)
+        #endregion
+
+        #region 2. ACTIVE VALUE TRANSFORM (ADOPTED STAT INTEGRATION)
 
         /// <summary>
         /// Transforms the adopted foreign stat value by adding the pawn's biological mass capacity offset.
@@ -65,7 +69,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. INFOCARD EXPLANATION BREAKDOWN
+        #region 3. INFOCARD EXPLANATION BREAKDOWN
 
         /// <summary>
         /// Appends the detailed OverHaulers anatomical breakdown into the parent foreign stat's InfoCard explanation.
@@ -102,7 +106,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. INFOCARD HYPERLINK DISPATCH
+        #region 4. INFOCARD HYPERLINK DISPATCH
 
         /// <summary>
         /// Appends clickable InfoCard hyperlinks for installed augmentations into the parent foreign stat dialog.

@@ -14,7 +14,25 @@ namespace OverHaulers
     /// </summary>
     public static class MedicalCatalog
     {
-        #region 1. STORAGE & LOOKUP TABLES
+        #region 1. MODELS, STORAGE & LOOKUP TABLES
+
+        /// <summary>[TEST-06] One fully built catalog generation, published with a single volatile reference write.</summary>
+        private sealed class CatalogSnapshot
+        {
+            public readonly ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> ReplacementsByPart;
+            public readonly ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> ImplantsByPart;
+            public readonly MedicalConditionIndexing.ConditionCatalogSnapshot Conditions;
+
+            public CatalogSnapshot(
+                Dictionary<BodyPartDef, List<MedicalOperationEntry>> replacementsByPart,
+                Dictionary<BodyPartDef, List<MedicalOperationEntry>> implantsByPart,
+                MedicalConditionIndexing.ConditionCatalogSnapshot conditions)
+            {
+                ReplacementsByPart = CreateReadOnlyOperationIndex(replacementsByPart);
+                ImplantsByPart = CreateReadOnlyOperationIndex(implantsByPart);
+                Conditions = conditions;
+            }
+        }
 
         /// <summary>Stores all medical condition categories.</summary>
         private static readonly ReadOnlyCollection<MedicalConditionCategory> conditionCategories =
@@ -45,27 +63,9 @@ namespace OverHaulers
         /// <summary>Serializes initial builds and explicit catalog refreshes.</summary>
         private static readonly object catalogLock = new object();
 
-        /// <summary>[TEST-06] One fully built catalog generation, published with a single volatile reference write.</summary>
-        private sealed class CatalogSnapshot
-        {
-            public readonly ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> ReplacementsByPart;
-            public readonly ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> ImplantsByPart;
-            public readonly MedicalConditionIndexing.ConditionCatalogSnapshot Conditions;
-
-            public CatalogSnapshot(
-                Dictionary<BodyPartDef, List<MedicalOperationEntry>> replacementsByPart,
-                Dictionary<BodyPartDef, List<MedicalOperationEntry>> implantsByPart,
-                MedicalConditionIndexing.ConditionCatalogSnapshot conditions)
-            {
-                ReplacementsByPart = CreateReadOnlyOperationIndex(replacementsByPart);
-                ImplantsByPart = CreateReadOnlyOperationIndex(implantsByPart);
-                Conditions = conditions;
-            }
-        }
-
         #endregion
 
-        #region 2. CATALOG BOOTSTRAPPING & PRE-INDEXING
+        #region 2. CATALOG LIFECYCLE & INITIALIZATION
 
         /// <summary>
         /// [TEST-06] Ensures the medical surgery and condition catalog has been indexed.
@@ -90,157 +90,6 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// [TEST-06] Returns one published generation, initializing it on first access.
-        /// A concurrent refresh may publish a newer generation, but this reference remains complete and immutable.
-        /// </summary>
-        private static CatalogSnapshot GetSnapshot()
-        {
-            // BREAKPOINT ANCHOR: Published Catalog Snapshot Read
-            CatalogSnapshot snapshot = currentSnapshot;
-            if (snapshot == null)
-            {
-                InitializeCatalog();
-                snapshot = currentSnapshot;
-            }
-
-            return snapshot;
-        }
-
-        /// <summary>
-        /// [TEST-06] Builds a replacement privately and atomically publishes it after every index is complete.
-        /// </summary>
-        private static void BuildAndPublishCatalogSnapshot()
-        {
-            if (!UnityData.IsInMainThread)
-                throw new InvalidOperationException("Medical catalog indexing must run on the main thread.");
-
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            Dictionary<BodyPartDef, List<MedicalOperationEntry>> replacementRecipesByPart =
-                new Dictionary<BodyPartDef, List<MedicalOperationEntry>>(128);
-            Dictionary<BodyPartDef, List<MedicalOperationEntry>> implantRecipesByPart =
-                new Dictionary<BodyPartDef, List<MedicalOperationEntry>>(128);
-
-            int totalReplacementRecipes = 0;
-            int totalImplantRecipes = 0;
-            HashSet<RecipeDef> countedReplacements = new HashSet<RecipeDef>();
-            HashSet<RecipeDef> countedImplants = new HashSet<RecipeDef>();
-
-            // =========================================================================
-            // TIER 1: INDEX LOCALIZED SURGERY RECIPES & BLACKLIST SURGICAL HEDIFFS
-            // =========================================================================
-            HashSet<HediffDef> surgicalHediffs = new HashSet<HediffDef>(256);
-
-            List<RecipeDef> allRecipes = DefDatabase<RecipeDef>.AllDefsListForReading;
-            if (allRecipes != null)
-            {
-                for (int i = 0; i < allRecipes.Count; i++)
-                {
-                    RecipeDef recipe = allRecipes[i];
-                    if (recipe.addsHediff == null || recipe.appliedOnFixedBodyParts == null || recipe.appliedOnFixedBodyParts.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    HediffDef hediff = recipe.addsHediff;
-                    surgicalHediffs.Add(hediff);
-
-                    bool isReplacement = typeof(Hediff_AddedPart).IsAssignableFrom(hediff.hediffClass);
-                    bool isImplant = typeof(Hediff_Implant).IsAssignableFrom(hediff.hediffClass)
-                                  || typeof(HediffWithComps).IsAssignableFrom(hediff.hediffClass);
-
-                    if (!isReplacement && !isImplant) continue;
-
-                    float efficiency = hediff.addedPartProps?.partEfficiency ?? 1.0f;
-                    ImplantCharacteristics characteristics = MedicalClassifier.EvaluateHediffCapacities(hediff);
-
-                    string label = hediff.LabelCap.ToString();
-                    if (string.IsNullOrEmpty(label)) label = recipe.LabelCap.ToString();
-
-                    MedicalOperationEntry entry = new MedicalOperationEntry(
-                        recipe,
-                        hediff,
-                        label,
-                        efficiency,
-                        isReplacement,
-                        characteristics.AffectsAthletics
-                    );
-
-                    for (int p = 0; p < recipe.appliedOnFixedBodyParts.Count; p++)
-                    {
-                        BodyPartDef partDef = recipe.appliedOnFixedBodyParts[p];
-                        if (partDef == null) continue;
-
-                        if (isReplacement)
-                        {
-                            if (!replacementRecipesByPart.TryGetValue(partDef, out var list))
-                            {
-                                list = new List<MedicalOperationEntry>(8);
-                                replacementRecipesByPart[partDef] = list;
-                            }
-                            if (!list.Exists(e => e.Recipe == recipe)) list.Add(entry);
-                            if (countedReplacements.Add(recipe)) totalReplacementRecipes++;
-                        }
-                        else
-                        {
-                            if (!implantRecipesByPart.TryGetValue(partDef, out var list))
-                            {
-                                list = new List<MedicalOperationEntry>(8);
-                                implantRecipesByPart[partDef] = list;
-                            }
-                            if (!list.Exists(e => e.Recipe == recipe)) list.Add(entry);
-                            if (countedImplants.Add(recipe)) totalImplantRecipes++;
-                        }
-                    }
-                }
-            }
-
-            // =========================================================================
-            // TIER 2: IDENTIFY CHEMICAL TOLERANCES (EXCLUDE PASSIVE BUILDUP COUNTERS)
-            // =========================================================================
-            HashSet<HediffDef> chemicalTolerances = new HashSet<HediffDef>(64);
-            List<ChemicalDef> allChemicals = DefDatabase<ChemicalDef>.AllDefsListForReading;
-            if (allChemicals != null)
-            {
-                for (int i = 0; i < allChemicals.Count; i++)
-                {
-                    ChemicalDef chem = allChemicals[i];
-                    if (chem.toleranceHediff != null) chemicalTolerances.Add(chem.toleranceHediff);
-                }
-            }
-
-            MedicalConditionIndexing.ConditionCatalogSnapshot conditions = MedicalConditionIndexing.Build(surgicalHediffs, chemicalTolerances);
-            watch.Stop();
-
-            // BREAKPOINT ANCHOR: Atomic Catalog Snapshot Publication
-            currentSnapshot = new CatalogSnapshot(
-                replacementRecipesByPart,
-                implantRecipesByPart,
-                conditions);
-
-            OHLog.Event("OverHaulers_Event_MedicalCatalog_Indexed",
-                ((float)watch.Elapsed.TotalMilliseconds).ToString("F1"),
-                totalReplacementRecipes,
-                totalImplantRecipes,
-                conditions.AllEntries.Count);
-        }
-
-        /// <summary>
-        /// [TEST-06] Converts builder-owned operation lists into immutable indexes for publication.
-        /// </summary>
-        private static ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> CreateReadOnlyOperationIndex(
-            Dictionary<BodyPartDef, List<MedicalOperationEntry>> builders)
-        {
-            Dictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> entries =
-                new Dictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>>(builders.Count);
-            foreach (KeyValuePair<BodyPartDef, List<MedicalOperationEntry>> pair in builders)
-            {
-                entries.Add(pair.Key, new ReadOnlyCollection<MedicalOperationEntry>(pair.Value));
-            }
-
-            return new ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>>(entries);
-        }
-
-        /// <summary>
         /// [TEST-06] Rebuilds the catalog and atomically publishes the new generation.
         /// Readers continue using the previous complete generation until the replacement is ready.
         /// </summary>
@@ -254,7 +103,9 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. [TEST-06] CONDITION SEVERITY & LABEL API
+        #region 3. [TEST-06] PUBLIC QUERY API
+
+        #region 3A. Condition Severity & Labels
 
         /// <summary>Returns the initial severity for a simulated condition.</summary>
         public static float GetPeakImpactSeverity(HediffDef def, out string stageSuffix)
@@ -276,81 +127,69 @@ namespace OverHaulers
 
         #endregion
 
-        #region 4. PUBLIC OPERATION & PROCEDURE QUERY API
+        #region 3B. Surgery & Procedure Queries
 
         /// <summary>
-        /// Returns true if any replacement or implant surgeries are available for this BodyPartDef.
+        /// Returns true if any replacement, implant, removal, or natural-restoration surgery targets
+        /// this specific pawn's body part without allocating operation lists.
         /// </summary>
-        /// <param name="partDef">The BodyPartDef for which to check available operations.</param>
-        /// <returns>True if any replacement or implant surgeries are available for the specified BodyPartDef; otherwise, false.</returns>
-        public static bool HasAnyOperationsFor(BodyPartDef partDef)
+        /// <param name="pawn">The pawn whose recipes and anatomy are evaluated.</param>
+        /// <param name="part">The body part record to evaluate.</param>
+        /// <returns>True if at least one surgical operation targets the pawn's body part; otherwise, false.</returns>
+        public static bool HasAnyOperationsForPawnPart(Pawn pawn, BodyPartRecord part)
         {
-            if (partDef == null) return false;
-            CatalogSnapshot snapshot = GetSnapshot();
+            if (pawn?.def == null || part?.def == null || pawn.health?.hediffSet == null) return false;
 
-            ReadOnlyCollection<MedicalOperationEntry> replacements;
-            if (snapshot.ReplacementsByPart.TryGetValue(partDef, out replacements) && replacements.Count > 0) return true;
-            ReadOnlyCollection<MedicalOperationEntry> implants;
-            if (snapshot.ImplantsByPart.TryGetValue(partDef, out implants) && implants.Count > 0) return true;
+            CatalogSnapshot snapshot = GetSnapshot();
+            using (HeadlessPawnShell.EnterSafetyFallbackScope())
+            {
+                if (HasMatchingIndexedOperation(pawn, part, snapshot.ReplacementsByPart)) return true;
+                if (HasMatchingIndexedOperation(pawn, part, snapshot.ImplantsByPart)) return true;
+
+                List<RecipeDef> recipes = pawn.def.AllRecipes;
+                if (recipes != null)
+                {
+                    for (int i = 0; i < recipes.Count; i++)
+                    {
+                        RecipeDef recipe = recipes[i];
+                        if (recipe?.Worker == null || !recipe.targetsBodyPart) continue;
+                        if (!(recipe.Worker is Recipe_RemoveBodyPart) &&
+                            !(recipe.Worker is Recipe_InstallNaturalBodyPart)) continue;
+                        if (Current.Game != null && !recipe.AvailableNow) continue;
+                        if (Current.Game != null && !recipe.Worker.AvailableReport(pawn).Accepted) continue;
+                        if (recipe.AvailableOnNow(pawn, part) && WorkerTargetsPart(pawn, part, recipe)) return true;
+                    }
+                }
+            }
 
             return false;
         }
 
         /// <summary>
-        /// Retrieves all indexed replacement (prosthetic/bionic) operations available for a specific BodyPartDef.
-        /// Returned data belongs to a complete published generation and remains stable across refreshes.
-        /// </summary>
-        /// <param name="partDef">The BodyPartDef for which to retrieve replacement operations.</param>
-        /// <returns>A read-only list of indexed replacement operations, or null if none are available.</returns>
-        public static IReadOnlyList<MedicalOperationEntry> GetReplacementsFor(BodyPartDef partDef)
-        {
-            CatalogSnapshot snapshot = GetSnapshot();
-            ReadOnlyCollection<MedicalOperationEntry> entries;
-            if (partDef != null && snapshot.ReplacementsByPart.TryGetValue(partDef, out entries))
-            {
-                return entries;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Retrieves all indexed localized implant operations available for a specific BodyPartDef.
-        /// Returned data belongs to a complete published generation and remains stable across refreshes.
-        /// </summary>
-        /// <param name="partDef">The BodyPartDef for which to retrieve implant operations.</param>
-        /// <returns>A read-only list of indexed implant operations, or null if none are available.</returns>
-        public static IReadOnlyList<MedicalOperationEntry> GetImplantsFor(BodyPartDef partDef)
-        {
-            CatalogSnapshot snapshot = GetSnapshot();
-            ReadOnlyCollection<MedicalOperationEntry> entries;
-            if (partDef != null && snapshot.ImplantsByPart.TryGetValue(partDef, out entries))
-            {
-                return entries;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Retrieves replacement operations whose recipes belong to the selected pawn's ThingDef.
+        /// Retrieves replacement operations whose recipes belong to the selected pawn's ThingDef and target the given part.
         /// Shared body-part definitions alone are insufficient because animal and human recipes may target the same part.
         /// </summary>
         /// <param name="pawn">The pawn for which to retrieve replacement operations.</param>
         /// <param name="part">The body part record associated with the replacement operation.</param>
         /// <returns>A read-only list of indexed replacement operations applicable to the pawn and body part, or null if none are available.</returns>
-        public static IReadOnlyList<MedicalOperationEntry> GetReplacementsFor(Pawn pawn, BodyPartRecord part)
+        public static IReadOnlyList<MedicalOperationEntry> GetReplacementsForPawnPart(
+            Pawn pawn,
+            BodyPartRecord part)
         {
-            return GetPawnApplicableOperations(pawn, part, GetReplacementsFor(part?.def));
+            return GetPawnApplicableOperations(pawn, part, GetSnapshot().ReplacementsByPart);
         }
 
         /// <summary>
-        /// Retrieves implant operations whose recipes belong to the selected pawn's ThingDef.
+        /// Retrieves implant operations whose recipes belong to the selected pawn's ThingDef and target the given part.
         /// </summary>
         /// <param name="pawn">The pawn for which to retrieve implant operations.</param>
         /// <param name="part">The body part record associated with the implant operation.</param>
         /// <returns>A read-only list of indexed implant operations applicable to the pawn and body part, or null if none are available.</returns>
-        public static IReadOnlyList<MedicalOperationEntry> GetImplantsFor(Pawn pawn, BodyPartRecord part)
+        public static IReadOnlyList<MedicalOperationEntry> GetImplantsForPawnPart(
+            Pawn pawn,
+            BodyPartRecord part)
         {
-            return GetPawnApplicableOperations(pawn, part, GetImplantsFor(part?.def));
+            return GetPawnApplicableOperations(pawn, part, GetSnapshot().ImplantsByPart);
         }
 
         /// <summary>
@@ -367,54 +206,6 @@ namespace OverHaulers
             for (int i = 0; i < recipes.Count; i++)
             {
                 if (recipes[i] == recipe) return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Filters the candidate medical operations for those applicable to the specified pawn and body part.
-        /// </summary>
-        /// <param name="pawn">The pawn for which to retrieve applicable operations.</param>
-        /// <param name="part">The body part record associated with the operation.</param>
-        /// <param name="candidates">The list of candidate medical operations to filter.</param>
-        /// <returns>A read-only list of applicable medical operations, or null if none are available.</returns>
-        private static IReadOnlyList<MedicalOperationEntry> GetPawnApplicableOperations(
-            Pawn pawn,
-            BodyPartRecord part,
-            IReadOnlyList<MedicalOperationEntry> candidates)
-        {
-            if (pawn == null || part == null || candidates == null || candidates.Count == 0)
-                return null;
-
-            List<MedicalOperationEntry> applicable = null;
-            for (int i = 0; i < candidates.Count; i++)
-            {
-                MedicalOperationEntry entry = candidates[i];
-                if (!IsRecipeAvailableToPawn(pawn, entry.Recipe)) continue;
-                if (!WorkerTargetsPart(pawn, part, entry.Recipe)) continue;
-
-                if (applicable == null) applicable = new List<MedicalOperationEntry>(4);
-                applicable.Add(entry);
-            }
-
-            return applicable == null
-                ? null
-                : new ReadOnlyCollection<MedicalOperationEntry>(applicable);
-        }
-
-        /// <summary>
-        /// Determines whether the specified recipe targets the given body part for the pawn.
-        /// </summary>
-        /// <param name="pawn">The pawn for which to check the recipe.</param>
-        /// <param name="part">The body part record to check against the recipe's targets.</param>
-        /// <param name="recipe">The medical recipe to evaluate.</param>
-        /// <returns>True if the recipe targets the specified body part for the pawn; otherwise, false.</returns>
-        private static bool WorkerTargetsPart(Pawn pawn, BodyPartRecord part, RecipeDef recipe)
-        {
-            if (recipe?.Worker == null) return false;
-            foreach (BodyPartRecord target in recipe.Worker.GetPartsToApplyOn(pawn, recipe))
-            {
-                if (target == part) return true;
             }
             return false;
         }
@@ -481,17 +272,30 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Legacy read-only projection of condition definitions, retained for callers migrating to the categorized catalog API.
+        /// Determines whether the specified recipe targets the given body part for the pawn.
         /// </summary>
-        /// <returns>The current condition definitions in alphabetical label order.</returns>
-        public static IReadOnlyList<HediffDef> GetSystemicDrugs()
+        /// <param name="pawn">The pawn for which to check the recipe.</param>
+        /// <param name="part">The body part record to check against the recipe's targets.</param>
+        /// <param name="recipe">The medical recipe to evaluate.</param>
+        /// <returns>True if the recipe targets the specified body part for the pawn; otherwise, false.</returns>
+        internal static bool WorkerTargetsPart(Pawn pawn, BodyPartRecord part, RecipeDef recipe)
         {
-            return GetSnapshot().Conditions.SystemicDrugs;
+            if (pawn == null || part == null || recipe?.Worker == null) return false;
+            using (HeadlessPawnShell.EnterSafetyFallbackScope())
+            {
+                IEnumerable<BodyPartRecord> targets = recipe.Worker.GetPartsToApplyOn(pawn, recipe);
+                if (targets == null) return false;
+                foreach (BodyPartRecord target in targets)
+                {
+                    if (ReferenceEquals(target, part)) return true;
+                }
+            }
+            return false;
         }
 
         #endregion
 
-        #region 5. [TEST-06] PUBLIC CONDITION QUERY API
+        #region 3C. Condition Catalog Queries
 
         /// <summary>
         /// [TEST-06] Returns the stable category order used by the condition catalog.
@@ -679,27 +483,6 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Determines whether a localized condition can affect modeled mass capacity.
-        /// </summary>
-        /// <param name="part">The body part to evaluate.</param>
-        /// <param name="template">The species topology template for the pawn.</param>
-        private static bool IsSolverRelevantConditionPart(BodyPartRecord part, SpeciesTopologyTemplate template)
-        {
-            if (MedicalClassifier.IsCapacitySourcePart(part.def)) return true;
-            List<BodyPartTagDef> tags = part.def.tags;
-            if (tags != null &&
-                ((TopologyLayoutCompiler.BloodFiltrationSourceTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationSourceTag)) ||
-                 (TopologyLayoutCompiler.BloodFiltrationKidneyTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationKidneyTag)) ||
-                 (TopologyLayoutCompiler.BloodFiltrationLiverTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationLiverTag))))
-                return true;
-
-            if (template == null) return false;
-            PartType type = template.GetPartType(part);
-            return type == PartType.CorePart || type == PartType.ManipulationPart ||
-                type == PartType.MovingPart || type == PartType.DualLimb;
-        }
-
-        /// <summary>
         /// [TEST-06] Returns known target alternatives for a condition. Part
         /// alternatives still require filtering against the selected pawn by the caller.
         /// Unknown records are informational and must not be treated as eligible targets.
@@ -721,6 +504,249 @@ namespace OverHaulers
         {
             MedicalConditionEntry entry;
             return TryGetMedicalConditionEntry(hediff, out entry) ? entry.Targets : emptyConditionTargets;
+        }
+
+        #endregion
+
+        #endregion
+
+        #region 4. PRIVATE CATALOG BUILDER & QUERY HELPERS
+
+        /// <summary>
+        /// [TEST-06] Returns one published generation, initializing it on first access.
+        /// A concurrent refresh may publish a newer generation, but this reference remains complete and immutable.
+        /// </summary>
+        private static CatalogSnapshot GetSnapshot()
+        {
+            // BREAKPOINT ANCHOR: Published Catalog Snapshot Read
+            CatalogSnapshot snapshot = currentSnapshot;
+            if (snapshot == null)
+            {
+                InitializeCatalog();
+                snapshot = currentSnapshot;
+            }
+
+            return snapshot;
+        }
+
+        /// <summary>
+        /// [TEST-06] Builds a replacement privately and atomically publishes it after every index is complete.
+        /// </summary>
+        private static void BuildAndPublishCatalogSnapshot()
+        {
+            if (!UnityData.IsInMainThread)
+                throw new InvalidOperationException("Medical catalog indexing must run on the main thread.");
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Dictionary<BodyPartDef, List<MedicalOperationEntry>> replacementRecipesByPart =
+                new Dictionary<BodyPartDef, List<MedicalOperationEntry>>(128);
+            Dictionary<BodyPartDef, List<MedicalOperationEntry>> implantRecipesByPart =
+                new Dictionary<BodyPartDef, List<MedicalOperationEntry>>(128);
+
+            int totalReplacementRecipes = 0;
+            int totalImplantRecipes = 0;
+            HashSet<RecipeDef> countedReplacements = new HashSet<RecipeDef>();
+            HashSet<RecipeDef> countedImplants = new HashSet<RecipeDef>();
+
+            // TIER 1: INDEX LOCALIZED SURGERY RECIPES & BLACKLIST SURGICAL HEDIFFS
+            HashSet<HediffDef> surgicalHediffs = new HashSet<HediffDef>(256);
+
+            List<RecipeDef> allRecipes = DefDatabase<RecipeDef>.AllDefsListForReading;
+            if (allRecipes != null)
+            {
+                for (int i = 0; i < allRecipes.Count; i++)
+                {
+                    RecipeDef recipe = allRecipes[i];
+                    if (recipe.addsHediff == null || recipe.appliedOnFixedBodyParts == null || recipe.appliedOnFixedBodyParts.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    HediffDef hediff = recipe.addsHediff;
+                    surgicalHediffs.Add(hediff);
+
+                    bool isReplacement = typeof(Hediff_AddedPart).IsAssignableFrom(hediff.hediffClass);
+                    bool isImplant = typeof(Hediff_Implant).IsAssignableFrom(hediff.hediffClass)
+                                  || typeof(HediffWithComps).IsAssignableFrom(hediff.hediffClass);
+
+                    if (!isReplacement && !isImplant) continue;
+
+                    float efficiency = hediff.addedPartProps?.partEfficiency ?? 1.0f;
+                    ImplantCharacteristics characteristics = MedicalClassifier.EvaluateHediffCapacities(hediff);
+
+                    string label = hediff.LabelCap.ToString();
+                    if (string.IsNullOrEmpty(label)) label = recipe.LabelCap.ToString();
+
+                    MedicalOperationEntry entry = new MedicalOperationEntry(
+                        recipe,
+                        hediff,
+                        label,
+                        efficiency,
+                        isReplacement,
+                        characteristics.AffectsAthletics
+                    );
+
+                    for (int p = 0; p < recipe.appliedOnFixedBodyParts.Count; p++)
+                    {
+                        BodyPartDef partDef = recipe.appliedOnFixedBodyParts[p];
+                        if (partDef == null) continue;
+
+                        if (isReplacement)
+                        {
+                            if (!replacementRecipesByPart.TryGetValue(partDef, out var list))
+                            {
+                                list = new List<MedicalOperationEntry>(8);
+                                replacementRecipesByPart[partDef] = list;
+                            }
+                            if (!list.Exists(e => e.Recipe == recipe)) list.Add(entry);
+                            if (countedReplacements.Add(recipe)) totalReplacementRecipes++;
+                        }
+                        else
+                        {
+                            if (!implantRecipesByPart.TryGetValue(partDef, out var list))
+                            {
+                                list = new List<MedicalOperationEntry>(8);
+                                implantRecipesByPart[partDef] = list;
+                            }
+                            if (!list.Exists(e => e.Recipe == recipe)) list.Add(entry);
+                            if (countedImplants.Add(recipe)) totalImplantRecipes++;
+                        }
+                    }
+                }
+            }
+
+            // TIER 2: IDENTIFY CHEMICAL TOLERANCES (EXCLUDE PASSIVE BUILDUP COUNTERS)
+            HashSet<HediffDef> chemicalTolerances = new HashSet<HediffDef>(64);
+            List<ChemicalDef> allChemicals = DefDatabase<ChemicalDef>.AllDefsListForReading;
+            if (allChemicals != null)
+            {
+                for (int i = 0; i < allChemicals.Count; i++)
+                {
+                    ChemicalDef chem = allChemicals[i];
+                    if (chem.toleranceHediff != null) chemicalTolerances.Add(chem.toleranceHediff);
+                }
+            }
+
+            MedicalConditionIndexing.ConditionCatalogSnapshot conditions = MedicalConditionIndexing.Build(surgicalHediffs, chemicalTolerances);
+            watch.Stop();
+
+            // BREAKPOINT ANCHOR: Atomic Catalog Snapshot Publication
+            currentSnapshot = new CatalogSnapshot(
+                replacementRecipesByPart,
+                implantRecipesByPart,
+                conditions);
+
+            OHLog.Event("OverHaulers_Event_MedicalCatalog_Indexed",
+                ((float)watch.Elapsed.TotalMilliseconds).ToString("F1"),
+                totalReplacementRecipes,
+                totalImplantRecipes,
+                conditions.AllEntries.Count);
+        }
+
+        /// <summary>
+        /// [TEST-06] Converts builder-owned operation lists into immutable indexes for publication.
+        /// </summary>
+        private static ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> CreateReadOnlyOperationIndex(
+            Dictionary<BodyPartDef, List<MedicalOperationEntry>> builders)
+        {
+            Dictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> entries =
+                new Dictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>>(builders.Count);
+            foreach (KeyValuePair<BodyPartDef, List<MedicalOperationEntry>> pair in builders)
+            {
+                entries.Add(pair.Key, new ReadOnlyCollection<MedicalOperationEntry>(pair.Value));
+            }
+
+            return new ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>>(entries);
+        }
+
+        /// <summary>
+        /// Filters the indexed candidate medical operations for those applicable to the specified pawn and body part.
+        /// </summary>
+        /// <param name="pawn">The pawn for which to retrieve applicable operations.</param>
+        /// <param name="part">The body part record associated with the operation.</param>
+        /// <param name="index">The indexed operation lookup keyed by BodyPartDef.</param>
+        /// <returns>A read-only list of applicable medical operations, or null if none are available.</returns>
+        private static IReadOnlyList<MedicalOperationEntry> GetPawnApplicableOperations(
+            Pawn pawn,
+            BodyPartRecord part,
+            ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> index)
+        {
+            if (pawn == null || part?.def == null || index == null ||
+                !index.TryGetValue(part.def, out ReadOnlyCollection<MedicalOperationEntry> candidates) ||
+                candidates.Count == 0)
+            {
+                return null;
+            }
+
+            List<MedicalOperationEntry> applicable = null;
+            using (HeadlessPawnShell.EnterSafetyFallbackScope())
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    MedicalOperationEntry entry = candidates[i];
+                    if (!IsRecipeAvailableToPawn(pawn, entry.Recipe)) continue;
+                    if (!WorkerTargetsPart(pawn, part, entry.Recipe)) continue;
+
+                    if (applicable == null) applicable = new List<MedicalOperationEntry>(4);
+                    applicable.Add(entry);
+                }
+            }
+
+            return applicable == null
+                ? null
+                : new ReadOnlyCollection<MedicalOperationEntry>(applicable);
+        }
+
+        /// <summary>
+        /// Checks whether any indexed entry for the part's BodyPartDef applies to the pawn and target part without allocating a result list.
+        /// </summary>
+        /// <param name="pawn">The pawn for which to check applicable operations.</param>
+        /// <param name="part">The body part record associated with the operation.</param>
+        /// <param name="index">The indexed operation lookup keyed by BodyPartDef.</param>
+        /// <returns>True if there is at least one matching operation; otherwise, false.</returns>
+        private static bool HasMatchingIndexedOperation(
+            Pawn pawn,
+            BodyPartRecord part,
+            ReadOnlyDictionary<BodyPartDef, ReadOnlyCollection<MedicalOperationEntry>> index)
+        {
+            if (index == null ||
+                !index.TryGetValue(part.def, out ReadOnlyCollection<MedicalOperationEntry> candidates) ||
+                candidates.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                MedicalOperationEntry entry = candidates[i];
+                if (IsRecipeAvailableToPawn(pawn, entry.Recipe) && WorkerTargetsPart(pawn, part, entry.Recipe))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Determines whether a localized condition can affect modeled mass capacity.
+        /// </summary>
+        /// <param name="part">The body part to evaluate.</param>
+        /// <param name="template">The species topology template for the pawn.</param>
+        private static bool IsSolverRelevantConditionPart(BodyPartRecord part, SpeciesTopologyTemplate template)
+        {
+            if (MedicalClassifier.IsCapacitySourcePart(part.def)) return true;
+            List<BodyPartTagDef> tags = part.def.tags;
+            if (tags != null &&
+                ((TopologyLayoutCompiler.BloodFiltrationSourceTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationSourceTag)) ||
+                 (TopologyLayoutCompiler.BloodFiltrationKidneyTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationKidneyTag)) ||
+                 (TopologyLayoutCompiler.BloodFiltrationLiverTag != null && tags.Contains(TopologyLayoutCompiler.BloodFiltrationLiverTag))))
+                return true;
+
+            if (template == null) return false;
+            PartType type = template.GetPartType(part);
+            return type == PartType.CorePart || type == PartType.ManipulationPart ||
+                type == PartType.MovingPart || type == PartType.DualLimb;
         }
 
         #endregion

@@ -89,6 +89,26 @@ namespace OverHaulers
             }
         }
 
+        /// <summary>
+        /// Stack-only log payload populated inside a SeqLock mutation window and emitted strictly
+        /// after the even version is restored, preventing console I/O from stalling background readers.
+        /// </summary>
+        private struct MutationLogEvent
+        {
+            public bool HasResize;
+            public int OldCapacity;
+            public int NewCapacity;
+            public int Occupied;
+            public float LoadPercent;
+
+            public bool HasClear;
+            public int ClearedCount;
+            public int RestoredCapacity;
+
+            public string WarningKey;
+            public string WarningMessage;
+        }
+
         #endregion
 
         #region 2. INSTANCE FIELDS & BACKING STATE
@@ -183,6 +203,8 @@ namespace OverHaulers
         /// </summary>
         public void Reset()
         {
+            MutationLogEvent logEvent = default(MutationLogEvent);
+
             // BREAKPOINT ANCHOR: Snapshot Registry Flush
             Interlocked.Increment(ref tableVersion);
 
@@ -207,13 +229,17 @@ namespace OverHaulers
 
                 if (forwardTelemetry && clearedEntries > 0)
                 {
-                    PerformanceReport.SnapshotTableCleared(clearedEntries, Volatile.Read(ref this.activeBuffer).Capacity);
+                    logEvent.HasClear = true;
+                    logEvent.ClearedCount = clearedEntries;
+                    logEvent.RestoredCapacity = Volatile.Read(ref this.activeBuffer).Capacity;
                 }
             }
             finally
             {
                 Interlocked.Increment(ref tableVersion);
             }
+
+            EmitMutationLog(in logEvent);
         }
 
         /// <summary>
@@ -240,6 +266,8 @@ namespace OverHaulers
         {
             if (pawnId <= 0) return;
 
+            MutationLogEvent logEvent = default(MutationLogEvent);
+
             // BREAKPOINT ANCHOR: SeqLock Mutation Window
             Interlocked.Increment(ref tableVersion);
 
@@ -250,7 +278,7 @@ namespace OverHaulers
                 if (!expansionBlocked && buffer.Capacity < MaxCapacity
                     && (occupiedSlots + 1) >= (int)(buffer.Capacity * HighWatermarkRatio))
                 {
-                    ResizeInternal(buffer.Capacity << 1);
+                    ResizeInternal(buffer.Capacity << 1, ref logEvent);
                     buffer = Volatile.Read(ref this.activeBuffer);
                 }
 
@@ -311,12 +339,14 @@ namespace OverHaulers
                 offsets[targetSlot] = offset;
                 Volatile.Write(ref ids[targetSlot], pawnId);
 
-                CheckHighWaterDiagnostics();
+                CheckHighWaterDiagnostics(ref logEvent);
             }
             finally
             {
                 Interlocked.Increment(ref tableVersion);
             }
+
+            EmitMutationLog(in logEvent);
         }
 
         /// <summary>
@@ -349,17 +379,21 @@ namespace OverHaulers
             contractionPending = false;
             if (!shouldContract) return;
 
+            MutationLogEvent logEvent = default(MutationLogEvent);
+
             // BREAKPOINT ANCHOR: SeqLock Mutation Window
             Interlocked.Increment(ref tableVersion);
 
             try
             {
-                ContractToLoadTarget();
+                ContractToLoadTarget(ref logEvent);
             }
             finally
             {
                 Interlocked.Increment(ref tableVersion);
             }
+
+            EmitMutationLog(in logEvent);
         }
 
         /// <summary>
@@ -372,12 +406,15 @@ namespace OverHaulers
         {
             if (pawnId <= 0) return false;
 
+            MutationLogEvent logEvent = default(MutationLogEvent);
+            bool evicted;
+
             // BREAKPOINT ANCHOR: SeqLock Mutation Window
             Interlocked.Increment(ref tableVersion);
 
             try
             {
-                bool evicted = EvictInternal(pawnId);
+                evicted = EvictInternal(pawnId);
                 if (evicted)
                 {
                     expansionBlocked = false;
@@ -394,16 +431,17 @@ namespace OverHaulers
                     }
                     else
                     {
-                        ContractToLoadTarget();
+                        ContractToLoadTarget(ref logEvent);
                     }
                 }
-
-                return evicted;
             }
             finally
             {
                 Interlocked.Increment(ref tableVersion);
             }
+
+            EmitMutationLog(in logEvent);
+            return evicted;
         }
 
         /// <summary>
@@ -598,7 +636,8 @@ namespace OverHaulers
         /// <summary>
         /// Computes the smallest target allowed by the low-watermark policy and attempts a lossless contraction.
         /// </summary>
-        private void ContractToLoadTarget()
+        /// <param name="logEvent">Receives resize telemetry to emit once the SeqLock write window closes.</param>
+        private void ContractToLoadTarget(ref MutationLogEvent logEvent)
         {
             TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
             int targetCapacity = buffer.Capacity;
@@ -617,7 +656,7 @@ namespace OverHaulers
             // BREAKPOINT ANCHOR: Single-Publication Contraction After Eviction Burst
             if (targetCapacity < buffer.Capacity)
             {
-                ResizeInternal(targetCapacity);
+                ResizeInternal(targetCapacity, ref logEvent);
             }
         }
 
@@ -627,7 +666,8 @@ namespace OverHaulers
         /// unless every entry fits, and existing snapshots are retained intact if no candidate capacity suffices.
         /// </summary>
         /// <param name="newCapacity">The new capacity to resize the table to. Must be a power of two and within configured bounds.</param>
-        private void ResizeInternal(int newCapacity)
+        /// <param name="logEvent">Receives resize telemetry or deferred warning details to emit after the SeqLock window closes.</param>
+        private void ResizeInternal(int newCapacity, ref MutationLogEvent logEvent)
         {
             TableBuffer oldBuffer = Volatile.Read(ref this.activeBuffer);
             int oldCapacity = oldBuffer.Capacity;
@@ -677,11 +717,18 @@ namespace OverHaulers
                 if (fits)
                 {
                     expansionBlocked = false;
+                    if (candidateCapacity < MaxCapacity)
+                    {
+                        hasLoggedHighWaterWarning = false;
+                    }
                     Volatile.Write(ref this.activeBuffer, newBuffer);
                     if (forwardTelemetry)
                     {
-                        float load = ((float)occupiedSlots / oldCapacity) * 100f;
-                        PerformanceReport.SnapshotTableCapacityChanged(oldCapacity, candidateCapacity, occupiedSlots, load);
+                        logEvent.HasResize = true;
+                        logEvent.OldCapacity = oldCapacity;
+                        logEvent.NewCapacity = candidateCapacity;
+                        logEvent.Occupied = occupiedSlots;
+                        logEvent.LoadPercent = ((float)occupiedSlots / oldCapacity) * 100f;
                     }
                     return;
                 }
@@ -703,25 +750,27 @@ namespace OverHaulers
                     expansionBlocked = true;
                     if (forwardTelemetry)
                     {
-                        OHLog.Warn("Registry.SnapshotExpansion", null,
-                            "SnapshotTable expansion was deferred because collision clusters exceed the probe limit up to maximum capacity; all existing snapshots were retained.");
+                        logEvent.WarningKey = "Registry.SnapshotExpansion";
+                        logEvent.WarningMessage = "SnapshotTable expansion was deferred because collision clusters exceed the probe limit up to maximum capacity; all existing snapshots were retained.";
                     }
                     return;
                 }
 
                 if (forwardTelemetry)
                 {
-                    OHLog.Warn("Registry.SnapshotContraction", null,
-                        "SnapshotTable contraction was deferred because collision clusters exceed the probe limit; all existing snapshots were retained.");
+                    logEvent.WarningKey = "Registry.SnapshotContraction";
+                    logEvent.WarningMessage = "SnapshotTable contraction was deferred because collision clusters exceed the probe limit; all existing snapshots were retained.";
                 }
                 return;
             }
         }
 
         /// <summary>
-        /// Evaluates table load factor against the high-water threshold and emits throttled diagnostic telemetry warnings.
+        /// Evaluates table load factor against the high-water threshold and records throttled diagnostic telemetry warnings
+        /// to be emitted after the SeqLock mutation window closes.
         /// </summary>
-        private void CheckHighWaterDiagnostics()
+        /// <param name="logEvent">Receives high-water warning details when crossed.</param>
+        private void CheckHighWaterDiagnostics(ref MutationLogEvent logEvent)
         {
             TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
             int cap = buffer.Capacity;
@@ -730,13 +779,39 @@ namespace OverHaulers
                 if (!hasLoggedHighWaterWarning)
                 {
                     hasLoggedHighWaterWarning = true;
-                    OHLog.Warn("Performance.SnapshotTable", null,
-                        $"Dynamic SnapshotTable reached maximum capacity ({MaxCapacity}) with high load factor ({(OccupancyPercentage):F1}%). Probing depth may increase.");
+                    logEvent.WarningKey = "Performance.SnapshotTable";
+                    logEvent.WarningMessage = $"Dynamic SnapshotTable reached maximum capacity ({MaxCapacity}) with high load factor ({(OccupancyPercentage):F1}%). Probing depth may increase.";
                 }
             }
             else if (hasLoggedHighWaterWarning && occupiedSlots < (int)(cap * 0.60f))
             {
                 hasLoggedHighWaterWarning = false;
+            }
+        }
+
+        /// <summary>
+        /// Emits any buffered mutation telemetry outside the active SeqLock write window.
+        /// </summary>
+        /// <param name="logEvent">The deferred log payload populated inside the mutation window.</param>
+        private static void EmitMutationLog(in MutationLogEvent logEvent)
+        {
+            if (logEvent.HasClear)
+            {
+                PerformanceReport.SnapshotTableCleared(logEvent.ClearedCount, logEvent.RestoredCapacity);
+            }
+
+            if (logEvent.HasResize)
+            {
+                PerformanceReport.SnapshotTableCapacityChanged(
+                    logEvent.OldCapacity,
+                    logEvent.NewCapacity,
+                    logEvent.Occupied,
+                    logEvent.LoadPercent);
+            }
+
+            if (!string.IsNullOrEmpty(logEvent.WarningKey))
+            {
+                OHLog.Warn(logEvent.WarningKey, null, logEvent.WarningMessage);
             }
         }
 

@@ -20,7 +20,6 @@ namespace OverHaulers
             public readonly ReadOnlyDictionary<MedicalConditionCategory, ReadOnlyCollection<MedicalConditionEntry>> MedicalEntriesByCategory;
             public readonly ReadOnlyDictionary<HediffDef, MedicalConditionEntry> EntriesByHediff;
             public readonly ReadOnlyDictionary<HediffDef, MedicalConditionEntry> MedicalEntriesByHediff;
-            public readonly ReadOnlyCollection<HediffDef> SystemicDrugs;
 
             /// <summary>
             /// Initializes a new instance of the <see cref="ConditionCatalogSnapshot"/> class with the specified entries and mappings.
@@ -31,15 +30,13 @@ namespace OverHaulers
             /// <param name="medicalEntriesByCategory">A dictionary mapping medical condition categories to their corresponding entries.</param>
             /// <param name="entriesByHediff">A dictionary mapping HediffDefs to their corresponding entries.</param>
             /// <param name="medicalEntriesByHediff">A dictionary mapping medical HediffDefs to their corresponding entries.</param>
-            /// <param name="systemicDrugs">A list of systemic drug HediffDefs.</param>
             public ConditionCatalogSnapshot(
                 List<MedicalConditionEntry> entries,
                 List<MedicalConditionEntry> medicalEntries,
                 Dictionary<MedicalConditionCategory, ReadOnlyCollection<MedicalConditionEntry>> entriesByCategory,
                 Dictionary<MedicalConditionCategory, ReadOnlyCollection<MedicalConditionEntry>> medicalEntriesByCategory,
                 Dictionary<HediffDef, MedicalConditionEntry> entriesByHediff,
-                Dictionary<HediffDef, MedicalConditionEntry> medicalEntriesByHediff,
-                List<HediffDef> systemicDrugs)
+                Dictionary<HediffDef, MedicalConditionEntry> medicalEntriesByHediff)
             {
                 AllEntries = new ReadOnlyCollection<MedicalConditionEntry>(entries);
                 MedicalEntries = new ReadOnlyCollection<MedicalConditionEntry>(medicalEntries);
@@ -51,7 +48,6 @@ namespace OverHaulers
                     new Dictionary<HediffDef, MedicalConditionEntry>(entriesByHediff));
                 MedicalEntriesByHediff = new ReadOnlyDictionary<HediffDef, MedicalConditionEntry>(
                     new Dictionary<HediffDef, MedicalConditionEntry>(medicalEntriesByHediff));
-                SystemicDrugs = new ReadOnlyCollection<HediffDef>(systemicDrugs);
             }
         }
 
@@ -210,25 +206,13 @@ namespace OverHaulers
             entries.Sort(entryComparer);
             medicalEntries.Sort(entryComparer);
 
-            List<HediffDef> systemicDrugsAndStimulants = new List<HediffDef>(entries.Count);
-            for (int i = 0; i < entries.Count; i++)
-            {
-                systemicDrugsAndStimulants.Add(entries[i].Hediff);
-            }
-            systemicDrugsAndStimulants.Sort(
-                (first, second) => string.Compare(
-                    first.LabelCap.ToString(),
-                    second.LabelCap.ToString(),
-                    StringComparison.OrdinalIgnoreCase));
-
             return new ConditionCatalogSnapshot(
                 entries,
                 medicalEntries,
                 CreateEntriesByCategory(entries),
                 CreateEntriesByCategory(medicalEntries),
                 entriesByHediff,
-                medicalEntriesByHediff,
-                systemicDrugsAndStimulants);
+                medicalEntriesByHediff);
         }
 
         /// <summary>

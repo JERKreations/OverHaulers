@@ -4,8 +4,6 @@ using Verse;
 
 namespace OverHaulers
 {
-    #region 1. [INT-05] DECLARATIVE STAT ADOPTION PROFILE
-
     /// <summary>
     /// Declarative XML profile used to configure adoption of third-party caravan mass stats (e.g. VEF_MassCarryCapacity).
     /// Provides high-speed O(1) matching for known mods without requiring on-demand CIL bytecode scanning.
@@ -85,6 +83,4 @@ namespace OverHaulers
 
         #endregion
     }
-
-    #endregion
 }

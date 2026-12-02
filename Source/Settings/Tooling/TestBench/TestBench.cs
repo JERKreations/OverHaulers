@@ -29,7 +29,7 @@ namespace OverHaulers
     /// </summary>
     public static class TestBench
     {
-        #region 2. SESSION STATE & CHANNEL FLAGS
+        #region 2. [TEST-02] STATIC STATE & SCRATCH BUFFERS
 
         public static TestSubjectEntry activeSubject;
         public static GroupingDimension activeGroupingDimension = GroupingDimension.Mod;
@@ -46,13 +46,15 @@ namespace OverHaulers
         private static float cachedPrintableIconScale = -1f;
         private static float cachedSpeciesBaseline = 0.0f;
         private static readonly MassCapacityModel cachedModel = new MassCapacityModel();
+        private static readonly StringBuilder pooledXRayBuilder = new StringBuilder(2048);
+        private static bool isInitialized = false;
+
+        #endregion
+
+        #region 3. [TEST-02] PROPERTIES & ENCAPSULATED ACCESSORS
 
         /// <summary>Result of the engine's immediate death check, or null if it could not be evaluated.</summary>
         public static bool? ImmediateDeathRisk { get; private set; }
-
-        private static readonly StringBuilder pooledXRayBuilder = new StringBuilder(2048);
-
-        private static bool isInitialized = false;
 
         /// <summary>[TEST-05] Active headless sandbox harness managing 1:1 pawn simulations for all subjects.</summary>
         public static SandboxPawnHarness Harness
@@ -90,6 +92,10 @@ namespace OverHaulers
             }
         }
 
+        #endregion
+
+        #region 4. [TEST-02] LIFECYCLE, INITIALIZATION & RESET
+
         static TestBench()
         {
             // Downward event subscription: automatically invalidate preview whenever Core caches are flushed
@@ -107,49 +113,6 @@ namespace OverHaulers
         {
             if (isInitialized) return;
             InitializeInternal();
-        }
-
-        /// <summary>
-        /// Initializes the internal state of the Test Bench, including the active harness and subject.
-        /// Records the initialization duration in the activity journal for performance tracking.
-        /// </summary>
-        private static void InitializeInternal()
-        {
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            OHLog.ActivityJournal.BeginSession("OverHaulers_Journal_TestBenchHeader".Translate("...").ToString());
-
-            TopologyLayoutCompiler.EnsureInitialized();
-            SpeciesBaselineCalibration.EnsureInitialized();
-            MedicalCatalog.EnsureInitialized();
-            TestSubjectRegistry.EnsureCacheInitialized();
-
-            if (activeSubject == null)
-            {
-                activeSubject = TestSubjectRegistry.GetDefaultSubject();
-            }
-
-            if (activeHarness == null)
-            {
-                activeHarness = new SandboxPawnHarness();
-                if (activeSubject != null)
-                {
-                    activeHarness.BindSubject(activeSubject);
-                }
-            }
-
-            isInitialized = true;
-            watch.Stop();
-
-            OHLog.ActivityJournal.SetHeader("OverHaulers_Journal_TestBenchHeader".Translate(watch.Elapsed.TotalMilliseconds.ToString("F1")).ToString());
-            OHLog.ActivityJournal.Dispatch();
-        }
-
-        /// <summary>
-        /// Marks the Test Bench as dirty, indicating that cached calculations and explanations need to be refreshed.
-        /// </summary>
-        public static void MarkDirty()
-        {
-            isDirty = true;
         }
 
         /// <summary>
@@ -288,7 +251,7 @@ namespace OverHaulers
                 isInitialized = true;
 
                 // 4. Flush UI layout caches and mark Test Bench dirty for immediate recalculation
-                SettingsLayout.ClearInputBuffers();
+                SettingsLayout.ClearAllInputBuffers();
                 MarkDirty();
                 completedSuccessfully = true;
             }
@@ -309,7 +272,15 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. PASSIVE MODEL & PREVIEW ACCESSORS
+        #region 5. [TEST-02] PUBLIC PREVIEW & DIAGNOSTIC API
+
+        /// <summary>
+        /// Marks the Test Bench as dirty, indicating that cached calculations and explanations need to be refreshed.
+        /// </summary>
+        public static void MarkDirty()
+        {
+            isDirty = true;
+        }
 
         /// <summary>
         /// Retrieves the pre-calculated MassCapacityModel for passive, zero-calculation UI drawing.
@@ -348,6 +319,70 @@ namespace OverHaulers
         {
             EnsureModelFresh(settings);
             return cachedPrintableExplanation;
+        }
+
+        /// <summary>
+        /// Retrieves the localized display tag for a given body part type, optionally considering the specific body part.
+        /// </summary>
+        /// <param name="type">The type of the body part.</param>
+        /// <param name="part">The specific body part record (optional).</param>
+        /// <returns>A localized string representing the body part type.</returns>
+        public static string GetLocalizedPartTypeTag(PartType type, BodyPartRecord part = null)
+        {
+            if (part != null && part.coverageAbs <= 0f && part != part.body?.corePart)
+            {
+                return "OverHaulers_PartType_VirtualAnchor".Translate().ToString();
+            }
+
+            switch (type)
+            {
+                case PartType.None: return "OverHaulers_PartType_Organ".Translate().ToString();
+                case PartType.HeadPart: return "OverHaulers_PartType_Head".Translate().ToString();
+                case PartType.CorePart: return "OverHaulers_PartType_Core".Translate().ToString();
+                case PartType.ManipulationPart: return "OverHaulers_PartType_Manipulation".Translate().ToString();
+                case PartType.MovingPart: return "OverHaulers_PartType_Moving".Translate().ToString();
+                case PartType.DualLimb: return "OverHaulers_PartType_DualLimb".Translate().ToString();
+                default: return type.ToString();
+            }
+        }
+
+        #endregion
+
+        #region 6. [TEST-02] PRIVATE INITIALIZATION & EXPLANATION PIPELINE
+
+        /// <summary>
+        /// Initializes the internal state of the Test Bench, including the active harness and subject.
+        /// Records the initialization duration in the activity journal for performance tracking.
+        /// </summary>
+        private static void InitializeInternal()
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            OHLog.ActivityJournal.BeginSession("OverHaulers_Journal_TestBenchHeader".Translate("...").ToString());
+
+            TopologyLayoutCompiler.EnsureInitialized();
+            SpeciesBaselineCalibration.EnsureInitialized();
+            MedicalCatalog.EnsureInitialized();
+            TestSubjectRegistry.EnsureCacheInitialized();
+
+            if (activeSubject == null)
+            {
+                activeSubject = TestSubjectRegistry.GetDefaultSubject();
+            }
+
+            if (activeHarness == null)
+            {
+                activeHarness = new SandboxPawnHarness();
+                if (activeSubject != null)
+                {
+                    activeHarness.BindSubject(activeSubject);
+                }
+            }
+
+            isInitialized = true;
+            watch.Stop();
+
+            OHLog.ActivityJournal.SetHeader("OverHaulers_Journal_TestBenchHeader".Translate(watch.Elapsed.TotalMilliseconds.ToString("F1")).ToString());
+            OHLog.ActivityJournal.Dispatch();
         }
 
         /// <summary>
@@ -513,31 +548,6 @@ namespace OverHaulers
             finally
             {
                 pooledXRayBuilder.Clear();
-            }
-        }
-
-        /// <summary>
-        /// Retrieves the localized display tag for a given body part type, optionally considering the specific body part.
-        /// </summary>
-        /// <param name="type">The type of the body part.</param>
-        /// <param name="part">The specific body part record (optional).</param>
-        /// <returns>A localized string representing the body part type.</returns>
-        public static string GetLocalizedPartTypeTag(PartType type, BodyPartRecord part = null)
-        {
-            if (part != null && part.coverageAbs <= 0f && part != part.body?.corePart)
-            {
-                return "OverHaulers_PartType_VirtualAnchor".Translate().ToString();
-            }
-
-            switch (type)
-            {
-                case PartType.None: return "OverHaulers_PartType_Organ".Translate().ToString();
-                case PartType.HeadPart: return "OverHaulers_PartType_Head".Translate().ToString();
-                case PartType.CorePart: return "OverHaulers_PartType_Core".Translate().ToString();
-                case PartType.ManipulationPart: return "OverHaulers_PartType_Manipulation".Translate().ToString();
-                case PartType.MovingPart: return "OverHaulers_PartType_Moving".Translate().ToString();
-                case PartType.DualLimb: return "OverHaulers_PartType_DualLimb".Translate().ToString();
-                default: return type.ToString();
             }
         }
 

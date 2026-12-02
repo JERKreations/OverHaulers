@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using RimWorld;
 using Verse;
@@ -7,7 +8,7 @@ using Verse;
 namespace OverHaulers
 {
     /// <summary>
-    /// [VIEW-01 to VIEW-05] VIEW PROJECTION COMPILER
+    /// [VIEW-02] VIEW PROJECTION COMPILER
     /// Stateless view projection compiler translating mathematical workspace vectors into passive visual node hierarchies.
     /// Uses direct array access and pooled view nodes to reduce allocations on the main thread; buffers may grow as needed.
     /// Strictly decoupled from Core mathematical solvers; consumes Core via rented workspace leases.
@@ -15,7 +16,7 @@ namespace OverHaulers
     /// </summary>
     public static class ViewProjection
     {
-        #region 1. [VIEW-01] STATIC SCRATCH POOLS & PRESENTATION ORDER (Main Thread Only)
+        #region 1. [VIEW-02-A] STATIC SCRATCH POOLS & PRESENTATION ORDER (Main Thread Only)
 
         [ThreadStatic]
         private static bool isProjectingView;
@@ -73,10 +74,10 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. [VIEW-02] CANONICAL PRESENTATION PROJECTION API
+        #region 2. [VIEW-02-B] CANONICAL PRESENTATION PROJECTION API
 
         /// <summary>
-        /// [VIEW-02-A] Canonical Presentation entry point executing full anatomical inspection and projecting
+        /// [VIEW-02] Canonical Presentation entry point executing full anatomical inspection and projecting
         /// the solved state into a visual <see cref="MassCapacityModel"/> hierarchy.
         /// Resides in Presentation, consuming Core via rented workspace leases.
         /// </summary>
@@ -92,6 +93,11 @@ namespace OverHaulers
             MassCapacityModel targetModel,
             bool diagnosticPrecision = false) where TSource : struct, IAnatomicalDataSource
         {
+            if (!UnityData.IsInMainThread || isProjectingView)
+            {
+                return MassCapacityEvaluationResult.Fallback;
+            }
+
             if (!source.IsValidBiologicalState || targetModel == null)
             {
                 targetModel?.ResetPool();
@@ -142,26 +148,21 @@ namespace OverHaulers
 
         /// <summary>
         /// [VIEW-02-B] Secondary presentation entry point projecting a live RimWorld <see cref="Pawn"/>.
+        /// Thin inlined hand-off wrapping the pawn in a stack <see cref="PawnAnatomicalSource"/>.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static MassCapacityEvaluationResult InspectAndProjectForPawn(
             Pawn pawn,
             float baselineCapacity,
             MassCapacityModel targetModel,
             bool diagnosticPrecision = false)
         {
-            if (pawn == null || targetModel == null)
-            {
-                targetModel?.ResetPool();
-                return MassCapacityEvaluationResult.Fallback;
-            }
-
-            PawnAnatomicalSource source = new PawnAnatomicalSource(pawn);
-            return InspectAndProject(source, baselineCapacity, targetModel, diagnosticPrecision);
+            return InspectAndProject(new PawnAnatomicalSource(pawn), baselineCapacity, targetModel, diagnosticPrecision);
         }
 
         #endregion
 
-        #region 3. [VIEW-03] INTERNAL MODEL PROJECTION PIPELINE
+        #region 3. [VIEW-02-C] INTERNAL MODEL PROJECTION PIPELINE
 
         /// <summary>
         /// Projects the compiled anatomical workspace into a passive visual node hierarchy for UI rendering.
@@ -323,7 +324,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 4. [VIEW-04] GROUP CONSOLIDATION & NESTING PIPELINE
+        #region 4. [VIEW-02-D] GROUP CONSOLIDATION & NESTING PIPELINE
 
         /// <summary>
         /// Processes a group of sub-models, consolidates them into a single wrapper node, nests the sub-models in place, and adds the wrapper
@@ -585,7 +586,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 5. [VIEW-05] LOW-LEVEL FACTORIES & CATEGORIZERS
+        #region 5. [VIEW-02-E] LOW-LEVEL FACTORIES & CATEGORIZERS
 
         /// <summary>
         /// Creates a new PartViewNode for the specified body part, initializing it with the given parameters and workspace state.

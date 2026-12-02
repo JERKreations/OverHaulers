@@ -29,9 +29,9 @@ namespace OverHaulers
         private static Color colorBoosted = PresentationDefaults.ColorBoostedDefault;
         private static bool isVerboseBreakdown = PresentationDefaults.VerboseBreakdown;
         private static bool prostheticColorOverride = PresentationDefaults.ProstheticColorOverride;
-        private static Color prostheticCritical = PresentationDefaults.ColorCriticalDefault;
-        private static Color prostheticHealthy = PresentationDefaults.ColorHealthyDefault;
-        private static Color prostheticBoosted = PresentationDefaults.ColorBoostedDefault;
+        private static Color prostheticCritical = PresentationDefaults.ProstheticColorCriticalDefault;
+        private static Color prostheticHealthy = PresentationDefaults.ProstheticColorHealthyDefault;
+        private static Color prostheticBoosted = PresentationDefaults.ProstheticColorBoostedDefault;
 
         private static readonly string[] CapacityTranslationKeys = new[]
         {

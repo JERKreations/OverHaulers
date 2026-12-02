@@ -11,10 +11,16 @@ namespace OverHaulers
     /// </summary>
     public static class HyperlinkUtility
     {
+        #region 1. STATIC SCRATCHPADS & POOLS
+
         /// <summary>
         /// Pooled deduplicator used to avoid generating duplicate hyperlinks for the same ThingDef within a single resolution pass.
         /// </summary>
         private static readonly HashSet<ThingDef> pooledDeduplicator = new HashSet<ThingDef>(256);
+
+        #endregion
+
+        #region 2. PUBLIC & INTERNAL HYPERLINK RESOLUTION API
 
         /// <summary>
         /// Resolves InfoCard hyperlinks for installed bionics and implants on the specified pawn,
@@ -24,7 +30,7 @@ namespace OverHaulers
         /// <returns>An enumerable sequence of InfoCard hyperlinks corresponding to the installed bionics and implants on the specified pawn.</returns>
         /// <remarks>
         /// This method ensures that each ThingDef corresponding to an installed bionic or implant is only represented once in the returned sequence
-        ///  of hyperlinks.
+        /// of hyperlinks.
         /// </remarks>
         public static IEnumerable<Dialog_InfoCard.Hyperlink> ResolveHyperlinks(StatRequest req)
         {
@@ -85,6 +91,12 @@ namespace OverHaulers
             return hyperlinks;
         }
 
+        /// <summary>
+        /// Returns true when an installed replacement or implant belongs in the pawn's InfoCard hyperlink list.
+        /// </summary>
+        /// <param name="part">The part view node associated with the hediff.</param>
+        /// <param name="hediff">The hediff to evaluate.</param>
+        /// <returns>True if the hediff should be included in the InfoCard hyperlink list; otherwise, false.</returns>
         internal static bool IsRelevantHediff(PartViewNode part, Hediff hediff)
         {
             if (part == null || hediff?.def == null) return false;
@@ -95,5 +107,7 @@ namespace OverHaulers
             return hediff is Hediff_Implant &&
                 MedicalClassifier.EvaluateHediffCapacities(hediff.def).AffectsAthletics;
         }
+
+        #endregion
     }
 }

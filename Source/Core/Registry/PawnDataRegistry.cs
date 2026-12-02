@@ -211,12 +211,14 @@ namespace OverHaulers
         /// <returns>The physical capacity offset in kilograms (kg).</returns>
         public static float GetOffset(Pawn pawn, float baselineCapacity)
         {
-            if (pawn == null || pawn.thingIDNumber <= 0 || !CanCarryCaravanMass(pawn)) return 0f;
+            if (pawn == null || pawn.thingIDNumber <= 0) return 0f;
 
             if (!UnityData.IsInMainThread)
             {
                 return MassSnapshotCache.GetOffsetThreadSafe(pawn.thingIDNumber);
             }
+
+            if (!CanCarryCaravanMass(pawn)) return 0f;
 
             int pawnId = pawn.thingIDNumber;
 
@@ -249,7 +251,6 @@ namespace OverHaulers
             // Mark the cache node as stale if the baseline capacity has changed
             if (IsCacheNodeValid(cachedNode, baselineCapacity, currentTick, cachedNode.CalculatedTick))
             {
-                cachedNode.BaselineCapacity = baselineCapacity;
                 PerformanceTelemetry.IncrementCacheHits();
                 return cachedNode.Offset;
             }
@@ -273,7 +274,6 @@ namespace OverHaulers
                 return cachedNode.Offset;
             }
 
-            cachedNode.BaselineCapacity = baselineCapacity;
             PerformanceTelemetry.IncrementCacheHits();
             return cachedNode.Offset;
         }
@@ -287,13 +287,18 @@ namespace OverHaulers
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float GetCapacity(Pawn pawn, float baselineCapacity)
         {
-            if (pawn == null || pawn.thingIDNumber <= 0 || !CanCarryCaravanMass(pawn)) return 0f;
+            if (pawn == null || pawn.thingIDNumber <= 0) return 0f;
 
             if (!UnityData.IsInMainThread)
             {
+                if (MedicalClassifier.IsVehicle(pawn)) return 0f;
+                if (!activeRuntimeConfig.DevStressTestAllFauna && !IsSpeciesCaravanCapable(pawn.def)) return 0f;
+
                 float snapshotOffset = MassSnapshotCache.GetOffsetThreadSafe(pawn.thingIDNumber);
                 return MassCapacitySolver.EnforceHardCompatibilitySafetyFloorForPawn(baselineCapacity + snapshotOffset, pawn);
             }
+
+            if (!CanCarryCaravanMass(pawn)) return 0f;
 
             GetOffset(pawn, baselineCapacity); // Ensures cache entry is evaluated and fresh
             return capacityCache.TryGetValue(pawn.thingIDNumber, out CachedMassData node) ? node.FinalCapacity : baselineCapacity;
@@ -512,6 +517,8 @@ namespace OverHaulers
         /// <param name="currentTick">The active game tick from the TickManager.</param>
         public static void UpdateTick(int currentTick)
         {
+            if (!UnityData.IsInMainThread) return;
+
             if (currentTick != lastCapturedMainThreadTick)
             {
                 lastCapturedMainThreadTick = currentTick;
@@ -660,6 +667,7 @@ namespace OverHaulers
             node.AthleticOffset = result.CalculatedAthletics;
             node.BaselineCapacity = baselineCapacity;
             node.IsStale = false;
+            node.AdvanceStateVersion();
 
             // Publish state atomically to the background snapshot table for pathfinding threads
             MassSnapshotCache.WriteState(pawnId, result.SolvedOffset);

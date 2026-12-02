@@ -147,9 +147,72 @@ namespace OverHaulers
                 checkedCount++;
             }
 
+            CheckPass02ModdedLimbHeuristics();
+
             ctx.Note(uncompiled > 0
                 ? "OverHaulers_SelfCheck_Note_TopologyPartial".Translate(checkedCount, uncompiled).ToString()
                 : "OverHaulers_SelfCheck_Note_Topology".Translate(checkedCount).ToString());
+        }
+
+        private static BodyDef pass02HeuristicFixtureBody;
+
+        /// <summary>
+        /// Verifies Pass 2 limb inheritance for untagged distal segments on 2-segment modded limbs and
+        /// authoritative preservation of explicit <see cref="BodyPartModExtension.partType"/> overrides.
+        /// </summary>
+        private static void CheckPass02ModdedLimbHeuristics()
+        {
+            if (pass02HeuristicFixtureBody == null)
+            {
+                BodyDef body = new BodyDef { defName = "OH_SelfCheck_Pass02Heuristics" };
+                BodyPartDef torsoDef = new BodyPartDef { defName = "OH_SelfCheck_Torso", label = "torso", hitPoints = 40 };
+                BodyPartDef legDef = new BodyPartDef
+                {
+                    defName = "OH_SelfCheck_TaggedLeg",
+                    label = "leg",
+                    hitPoints = 30,
+                    tags = new List<BodyPartTagDef>(TopologyLayoutCompiler.legTags)
+                };
+                BodyPartDef untaggedFootDef = new BodyPartDef { defName = "OH_SelfCheck_UntaggedFoot", label = "foot", hitPoints = 15 };
+                BodyPartDef overrideTentacleDef = new BodyPartDef
+                {
+                    defName = "OH_SelfCheck_OverrideTentacle",
+                    label = "tentacle",
+                    hitPoints = 20,
+                    modExtensions = new List<DefModExtension>
+                    {
+                        new BodyPartModExtension { partType = PartType.ManipulationPart }
+                    }
+                };
+
+                BodyPartRecord torso = new BodyPartRecord { def = torsoDef, body = body, coverageAbs = 0.50f };
+                BodyPartRecord leg = new BodyPartRecord { def = legDef, body = body, parent = torso, coverageAbs = 0.15f };
+                BodyPartRecord foot = new BodyPartRecord { def = untaggedFootDef, body = body, parent = leg, coverageAbs = 0.05f };
+                BodyPartRecord tentacle = new BodyPartRecord { def = overrideTentacleDef, body = body, parent = torso, coverageAbs = 0.10f };
+
+                torso.parts.Add(leg);
+                leg.parts.Add(foot);
+                torso.parts.Add(tentacle);
+
+                body.corePart = torso;
+                body.AllParts.Add(torso);
+                body.AllParts.Add(leg);
+                body.AllParts.Add(foot);
+                body.AllParts.Add(tentacle);
+
+                pass02HeuristicFixtureBody = body;
+            }
+
+            SpeciesTopologyTemplate template = TopologyLayoutCompiler.CompileTemplateUncached(pass02HeuristicFixtureBody);
+            Expect.True(template != null && template.PartCount == 4, "synthetic Pass 2 fixture failed to compile");
+
+            // Indices: 0 = torso, 1 = leg, 2 = untagged foot, 3 = override tentacle
+            Expect.True(template.PartTypes[2] == PartType.MovingPart && !template.WasReclaimedAsAnchor[2],
+                "untagged distal segment of a 2-segment limb must retain MovingPart classification");
+            Expect.True(template.PartTypes[3] == PartType.ManipulationPart && !template.WasReclaimedAsAnchor[3],
+                "explicit BodyPartModExtension.partType must not be reclaimed to CorePart");
+            Expect.Equal(1, template.Counts.MovingParts, "moving limb root count in synthetic Pass 2 fixture");
+            Expect.Equal(1, template.Counts.ManipulationParts, "manipulation limb root count in synthetic Pass 2 fixture");
         }
 
         #endregion

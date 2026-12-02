@@ -48,7 +48,7 @@ namespace OverHaulers
         /// This value should ONLY exist within the context of testing or emergency fallback scenarios, and not be defined outside of
         /// the controlled environment of the calibration engine itself.
         /// </remarks>
-        public const float massCapacityScalarTestingAndFallbackOnly = 35f;
+        public const float MassCapacityScalarTestingAndFallbackOnly = 35f;
 
         #endregion
 
@@ -238,7 +238,7 @@ namespace OverHaulers
                 CountTestingFallback++;
                 return new CalibrationEntry
                 {
-                    Scalar = massCapacityScalarTestingAndFallbackOnly,
+                    Scalar = MassCapacityScalarTestingAndFallbackOnly,
                     Status = CalibrationStatus.NonCaravan,
                     Method = CalibrationMethod.TestingFallback,
                     LastErrorDetail = errorDetail
@@ -257,7 +257,7 @@ namespace OverHaulers
                         failureDetail + " Applied emergency fallback (35 kg per BodySize).");
                     return new CalibrationEntry
                     {
-                        Scalar = massCapacityScalarTestingAndFallbackOnly,
+                        Scalar = MassCapacityScalarTestingAndFallbackOnly,
                         Status = CalibrationStatus.EmergencyFailsafe,
                         Method = CalibrationMethod.EmergencyFailsafe,
                         LastErrorDetail = failureDetail
@@ -282,7 +282,7 @@ namespace OverHaulers
 
                 return new CalibrationEntry
                 {
-                    Scalar = massCapacityScalarTestingAndFallbackOnly,
+                    Scalar = MassCapacityScalarTestingAndFallbackOnly,
                     Status = CalibrationStatus.PendingWorldLoadSweep,
                     Method = CalibrationMethod.TestingFallback,
                     LastErrorDetail = pendingDetail
@@ -637,7 +637,7 @@ namespace OverHaulers
                     }
                 }
 
-                return massCapacityScalarTestingAndFallbackOnly;
+                return MassCapacityScalarTestingAndFallbackOnly;
             }
 
             return ResolveEntryOnMainThread(raceDef).Scalar;
@@ -671,7 +671,7 @@ namespace OverHaulers
                     }
                 }
 
-                return massCapacityScalarTestingAndFallbackOnly * safeBodySize;
+                return MassCapacityScalarTestingAndFallbackOnly * safeBodySize;
             }
 
             // 2. Check cache and attempt pristine dummy evaluation (Main Thread only) via canonical resolver.

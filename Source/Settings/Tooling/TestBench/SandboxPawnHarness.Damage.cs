@@ -5,47 +5,9 @@ using Verse;
 
 namespace OverHaulers
 {
-    /// <summary>Tracks one synthetic damage intent applied to the isolated sandbox pawn.</summary>
-    public sealed class SimulatedDamage
-    {
-        public readonly BodyPartRecord Part;
-        public readonly DamageDef Damage;
-        public readonly Hediff Injury;
-        public readonly float DamageFraction;
-        public readonly float HealthBefore;
-        public readonly float HealthAfter;
-        public readonly float AppliedDamage;
-
-        public SimulatedDamage(
-            BodyPartRecord part,
-            DamageDef damage,
-            Hediff injury,
-            float damageFraction,
-            float healthBefore,
-            float healthAfter,
-            float appliedDamage)
-        {
-            Part = part;
-            Damage = damage;
-            Injury = injury;
-            DamageFraction = damageFraction;
-            HealthBefore = healthBefore;
-            HealthAfter = healthAfter;
-            AppliedDamage = appliedDamage;
-        }
-    }
-
     public partial class SandboxPawnHarness
     {
-        #region 1. [TEST-05-DAMAGE] DAMAGE INTENT STATE
-
-        /// <summary>Synthetic damage intents grouped by their selected body-part record.</summary>
-        public readonly Dictionary<BodyPartRecord, List<SimulatedDamage>> DamageDeltas =
-            new Dictionary<BodyPartRecord, List<SimulatedDamage>>();
-
-        #endregion
-
-        #region 2. [TEST-05-DAMAGE] DAMAGE APPLICATION
+        #region 1. [TEST-05-DAMAGE] DAMAGE APPLICATION
 
         /// <summary>
         /// Applies a synthetic injury to one selected sandbox part and records the resulting health state.
@@ -81,13 +43,6 @@ namespace OverHaulers
         /// </remarks>
         private bool TrySimulateDamage(BodyPartRecord part, DamageDef damage, float damageFraction)
         {
-            if (headlessPawn?.health?.hediffSet == null || part == null || damage == null)
-                return false;
-            if (float.IsNaN(damageFraction) || float.IsInfinity(damageFraction) ||
-                damageFraction <= 0f || damageFraction > 1f)
-                return false;
-            if (headlessPawn.health.hediffSet.PartIsMissing(part))
-                return false;
             if (!CanSimulateDamage(part, damage, damageFraction))
                 return false;
 
@@ -293,17 +248,9 @@ namespace OverHaulers
             }
         }
 
-        /// <summary>
-        /// Increments the live intent generation counter, indicating that new synthetic damage has been applied.
-        /// </summary>
-        private void BumpLiveIntentGeneration()
-        {
-            liveIntentGeneration++;
-        }
-
         #endregion
 
-        #region 3. [TEST-05-DAMAGE] PRIVATE RESOLUTION
+        #region 2. [TEST-05-DAMAGE] PRIVATE RESOLUTION
 
         /// <summary>
         /// Resolves the appropriate hediff definition for a given damage type and body part.

@@ -314,8 +314,8 @@ namespace OverHaulers
             // SSoT synchronization: bind directly to the compiler's internal benchmark timing
             TopologyCompileMs = TopologyLayoutCompiler.LastCompileDurationMs;
             TopologyBodyDefCount = DefDatabase<BodyDef>.DefCount;
-            TopologyMaxParts = TopologyLayoutCompiler.globalMaxPartCount;
-            TopologyMaxPartsBody = TopologyLayoutCompiler.globalMaxPartBodyDefName;
+            TopologyMaxParts = TopologyLayoutCompiler.GlobalMaxPartCount;
+            TopologyMaxPartsBody = TopologyLayoutCompiler.GlobalMaxPartBodyDefName;
         }
 
         /// <summary>

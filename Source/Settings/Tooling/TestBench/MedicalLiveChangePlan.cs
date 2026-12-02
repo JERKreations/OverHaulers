@@ -32,7 +32,7 @@ namespace OverHaulers
 
             Pawn pawn = harness.SourcePawn;
             List<MedicalLiveChange> changes = new List<MedicalLiveChange>();
-            if (pawn == null || pawn.Destroyed || harness.BoundSubject == null)
+            if (pawn == null || pawn.Destroyed || pawn.Dead || harness.BoundSubject == null)
             {
                 return new MedicalLiveChangePlan(
                     pawn,
@@ -64,7 +64,7 @@ namespace OverHaulers
         /// <returns>The revalidated medical live change.</returns>
         internal static MedicalLiveChange Revalidate(Pawn pawn, MedicalLiveChangeIntent intent)
         {
-            if (pawn == null || pawn.Destroyed || intent == null)
+            if (pawn == null || pawn.Destroyed || pawn.Dead || intent == null)
             {
                 return new MedicalLiveChange(
                     intent,
@@ -138,7 +138,7 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Compiles all medical live change intents for the given pawn and sandbox harness into a list of resolved changes.
+        /// Compiles all simulated implant installation intents for the given pawn and sandbox harness into a list of resolved changes.
         /// </summary>
         /// <param name="harness">The sandbox pawn harness containing the current intents and bound live pawn.</param>
         /// <param name="pawn">The live pawn for whom the changes are being compiled.</param>
@@ -301,10 +301,9 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Adds medical live changes for damage events to the list of resolved changes.
+        /// Compiles simulation-only condition intents from the sandbox harness into read-only review entries.
         /// </summary>
         /// <param name="harness">The sandbox pawn harness containing the current intents and bound live pawn.</param>
-        /// <param name="pawn">The live pawn for whom the changes are being compiled.</param>
         /// <param name="changes">The list to which resolved medical live changes will be added.</param>
         private static void AddSimulationOnlyConditionChanges(
             SandboxPawnHarness harness,
@@ -414,7 +413,7 @@ namespace OverHaulers
                 }
 
                 AcceptanceReport report = recipe.Worker.AvailableReport(pawn, intent.Part);
-                bool matchesWorkerTarget = recipe.Worker.GetPartsToApplyOn(pawn, recipe).Contains(intent.Part);
+                bool matchesWorkerTarget = MedicalCatalog.WorkerTargetsPart(pawn, intent.Part, recipe);
                 if (!matchesWorkerTarget || !recipe.AvailableOnNow(pawn, intent.Part) || !report.Accepted)
                 {
                     return new MedicalLiveChange(
@@ -496,28 +495,5 @@ namespace OverHaulers
         }
 
         #endregion
-    }
-
-    /// <summary>
-    /// Extension methods for working with collections of medical live changes.
-    /// </summary>
-    internal static class MedicalLiveChangeEnumerableExtensions
-    {
-        /// <summary>
-        /// Determines whether the specified collection contains the expected value by reference.
-        /// </summary>
-        /// <typeparam name="T">The type of elements in the collection.</typeparam>
-        /// <param name="values">The collection to search.</param>
-        /// <param name="expected">The value to look for.</param>
-        /// <returns>True if the collection contains the expected value by reference; otherwise, false.</returns>
-        public static bool Contains<T>(this IEnumerable<T> values, T expected)
-            where T : class
-        {
-            foreach (T value in values)
-            {
-                if (ReferenceEquals(value, expected)) return true;
-            }
-            return false;
-        }
     }
 }
