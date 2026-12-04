@@ -18,6 +18,19 @@
       }
     },
     {
+      "label": "Build RimWorld 1.7 (Intermediate)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}\\Source\\1.7\\OverHaulers.1.7.csproj",
+        "-c",
+        "Release"
+      ],
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
       "label": "Build RimWorld 1.5 (Frozen)",
       "type": "process",
       "command": "dotnet",
@@ -34,7 +47,8 @@
       "label": "Build ALL",
       "dependsOn": [
         "Build RimWorld 1.5 (Frozen)",
-        "Build RimWorld 1.6"
+        "Build RimWorld 1.6",
+        "Build RimWorld 1.7 (Intermediate)"
       ],
       "dependsOrder": "sequence",
       "problemMatcher": "$msCompile",
@@ -65,10 +79,23 @@
       "problemMatcher": "$msCompile"
     },
     {
+      "label": "Clean RimWorld 1.7 (Intermediate)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "clean",
+        "${workspaceFolder}\\Source\\1.7\\OverHaulers.1.7.csproj",
+        "-c",
+        "Release"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
       "label": "Clean ALL",
       "dependsOn": [
         "Clean RimWorld 1.5",
-        "Clean RimWorld 1.6"
+        "Clean RimWorld 1.6",
+        "Clean RimWorld 1.7 (Intermediate)"
       ],
       "dependsOrder": "sequence",
       "problemMatcher": "$msCompile"

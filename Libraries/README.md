@@ -4,6 +4,10 @@ This directory holds the proprietary RimWorld and Unity engine assemblies requir
 
 > **Note:** These binaries are proprietary to Ludeon Studios / Unity Technologies and are ***deliberately excluded*** from Git tracking via `.gitignore`.
 
+The intermediate `Source/1.7` project currently builds against the `Libraries/1.6`
+reference set. It does not yet target the 1.7 engine APIs; that is reserved for
+the dedicated 1.7 port.
+
 ---
 
 ### Required Files
