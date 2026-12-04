@@ -14,6 +14,9 @@ namespace OverHaulers
         public readonly ReadOnlyCollection<MedicalLiveChange> AppliedChanges;
         public readonly ReadOnlyCollection<MedicalLiveChange> FailedChanges;
 
+        /// <summary>True when an outcome threw after execution began and may have changed the pawn.</summary>
+        public bool MayHavePartiallyAppliedChanges { get; internal set; }
+
         /// <summary>
         /// Initializes a new instance of the <see cref="MedicalLiveExecutionResult"/> class.
         /// </summary>
@@ -41,7 +44,7 @@ namespace OverHaulers
         #region 1. [TEST-07] CANONICAL BATCH EXECUTION
 
         /// <summary>
-        /// Revalidates authorization, intent generation, and every ready row before applying the physical outcome.
+        /// Revalidates each ready row and refreshes the pawn cache and sandbox after any attempted physical outcome.
         /// </summary>
         /// <param name="harness">The sandbox pawn harness representing the live pawn.</param>
         /// <param name="reviewedPlan">The reviewed medical live change plan to execute.</param>
@@ -64,47 +67,61 @@ namespace OverHaulers
 
             List<MedicalLiveChange> applied = new List<MedicalLiveChange>(reviewedPlan.ReadyCount);
             List<MedicalLiveChange> failed = new List<MedicalLiveChange>();
-            for (int i = 0; i < reviewedPlan.Changes.Count; i++)
+            bool attemptedOutcome = false;
+            bool executionFailed = false;
+            try
             {
-                MedicalLiveChange reviewed = reviewedPlan.Changes[i];
-                if (reviewed.Status != MedicalLiveChangeStatus.Ready) continue;
+                for (int i = 0; i < reviewedPlan.Changes.Count; i++)
+                {
+                    MedicalLiveChange reviewed = reviewedPlan.Changes[i];
+                    if (reviewed.Status != MedicalLiveChangeStatus.Ready) continue;
 
-                MedicalLiveChange current = MedicalLiveChangePlanCompiler.Revalidate(
-                    reviewedPlan.Pawn,
-                    reviewed.Intent);
-                if (current.Status != MedicalLiveChangeStatus.Ready)
-                {
-                    failed.Add(current);
-                    continue;
-                }
+                    MedicalLiveChange current = MedicalLiveChangePlanCompiler.Revalidate(
+                        reviewedPlan.Pawn,
+                        reviewed.Intent);
+                    if (current.Status != MedicalLiveChangeStatus.Ready)
+                    {
+                        failed.Add(current);
+                        continue;
+                    }
 
-                try
-                {
-                    ApplyOne(reviewedPlan.Pawn, current);
-                    applied.Add(current);
+                    try
+                    {
+                        attemptedOutcome = true;
+                        ApplyOne(reviewedPlan.Pawn, current);
+                        applied.Add(current);
+                    }
+                    catch (Exception ex)
+                    {
+                        executionFailed = true;
+                        OHLog.Warn(
+                            "TestBench.MedicalLiveOutcomeExecutor:ApplyOne",
+                            ex,
+                            "Could not apply reviewed live outcome '" + (current.Intent?.Label ?? "?") + "'.");
+                        failed.Add(new MedicalLiveChange(
+                            current.Intent,
+                            current.Policy,
+                            MedicalLiveChangeStatus.Invalid,
+                            current.ResolvedPart,
+                            "OverHaulers_LiveChange_Reason_ExecutionFailed"));
+                        break;
+                    }
                 }
-                catch (Exception ex)
+            }
+            finally
+            {
+                if (attemptedOutcome)
                 {
-                    OHLog.Warn(
-                        "TestBench.MedicalLiveOutcomeExecutor:ApplyOne",
-                        ex,
-                        "Could not apply reviewed live outcome '" + (current.Intent?.Label ?? "?") + "'.");
-                    failed.Add(new MedicalLiveChange(
-                        current.Intent,
-                        current.Policy,
-                        MedicalLiveChangeStatus.Invalid,
-                        current.ResolvedPart,
-                        "OverHaulers_LiveChange_Reason_ExecutionFailed"));
+                    PawnDataRegistry.Invalidate(reviewedPlan.Pawn.thingIDNumber);
+                    TestBench.MarkDirty();
+                    harness.BindSubject(reviewedPlan.Subject);
                 }
             }
 
-            if (applied.Count > 0)
+            return new MedicalLiveExecutionResult(applied.Count, applied, failed)
             {
-                PawnDataRegistry.Invalidate(reviewedPlan.Pawn.thingIDNumber);
-                harness.BindSubject(reviewedPlan.Subject);
-            }
-
-            return new MedicalLiveExecutionResult(applied.Count, applied, failed);
+                MayHavePartiallyAppliedChanges = executionFailed
+            };
         }
 
         #endregion
@@ -135,6 +152,9 @@ namespace OverHaulers
                     break;
                 case MedicalLiveChangeKind.RestoreNaturalPart:
                     ApplyNaturalRestoration(pawn, change);
+                    break;
+                case MedicalLiveChangeKind.RestoreNaturalBranchDirectly:
+                    ApplyDirectNaturalRestoration(pawn, change);
                     break;
                 default:
                     throw new InvalidOperationException("The reviewed intent has no supported physical outcome adapter.");
@@ -206,10 +226,11 @@ namespace OverHaulers
         private static void ApplyPartRemoval(Pawn pawn, MedicalLiveChange change)
         {
             BodyPartRecord part = change.ResolvedPart;
-            if (!(change.Intent.Recipe?.Worker is Recipe_RemoveBodyPart) || part == null)
+            if ((change.Intent.Recipe != null && !(change.Intent.Recipe.Worker is Recipe_RemoveBodyPart)) ||
+                !SandboxPawnHarness.CanRemoveNaturalBranch(pawn, part))
                 throw new InvalidOperationException("The part-removal outcome is not supported.");
 
-            // BREAKPOINT ANCHOR: Native Part-Removal Physical Outcome
+            // BREAKPOINT ANCHOR: Vetted Part-Removal Physical Outcome
             pawn.health.RestorePart(part, null, checkStateChange: false);
             Hediff missing = HediffMaker.MakeHediff(HediffDefOf.MissingBodyPart, pawn, part);
             if (missing == null)
@@ -230,6 +251,17 @@ namespace OverHaulers
                 throw new InvalidOperationException("The natural restoration outcome is not supported.");
 
             // BREAKPOINT ANCHOR: Native Natural-Part Restoration Outcome
+            pawn.health.RestorePart(part, null, checkStateChange: true);
+        }
+
+        /// <summary>Restores a vetted branch directly, without invoking or implying a surgery recipe.</summary>
+        private static void ApplyDirectNaturalRestoration(Pawn pawn, MedicalLiveChange change)
+        {
+            BodyPartRecord part = change.ResolvedPart;
+            if (change.Intent.Recipe != null || !SandboxPawnHarness.CanRestoreNaturalBranch(pawn, part))
+                throw new InvalidOperationException("The direct natural restoration outcome is not supported.");
+
+            // BREAKPOINT ANCHOR: Direct Natural-Branch Restoration Outcome
             pawn.health.RestorePart(part, null, checkStateChange: true);
         }
 

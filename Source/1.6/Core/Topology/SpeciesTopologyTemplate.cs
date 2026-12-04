@@ -41,7 +41,7 @@ namespace OverHaulers
         /// <summary>Primary BodyPartDef for dual-purpose limbs (e.g. Insect Leg, Paw, Front Leg).</summary>
         public BodyPartDef PrimaryDualDef { get; set; }
 
-        /// <summary>Aggregate counts of structural bones, root limbs, dual limbs, and head features.</summary>
+        /// <summary>Aggregate counts of structural bones, physical limb roots by combined channels, and head features.</summary>
         public PartCounts Counts { get; set; }
 
         /// <summary>Direct O(1) dictionary mapping a live BodyPartRecord pointer to its precompiled slot index.</summary>
@@ -112,7 +112,7 @@ namespace OverHaulers
         /// <summary>Comma-joined BodyPartGroupDef.defName list per part slot (empty string if ungrouped).</summary>
         public string[] GroupsDisplay { get; }
 
-        /// <summary>Same-type unforked chain depth from the limb branch root (0 for non-limb parts).</summary>
+        /// <summary>Depth from the physical limb branch root (0 for non-limb parts).</summary>
         public int[] Depth { get; }
 
         /// <summary>Zero-based pair index within the manipulation channel (0 for primary pair, 1 for second, etc.).</summary>
@@ -121,7 +121,7 @@ namespace OverHaulers
         /// <summary>Zero-based pair index within the locomotion channel (0 for primary pair, 1 for second, etc.).</summary>
         public int[] MovingPairIndex { get; }
 
-        /// <summary>Sibling count sharing this part's (Type, RootPartIndex, Depth) bucket (1 for non-limb parts).</summary>
+        /// <summary>Number of limb children sharing this part's immediate limb parent (1 for root or non-limb parts).</summary>
         public int[] SiblingCount { get; }
 
         /// <summary>Slot index of this limb branch's root part (-1 for non-limb parts).</summary>

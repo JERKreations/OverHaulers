@@ -200,7 +200,7 @@ namespace OverHaulers
                     SpeciesTopologyTemplate tmpl = TopologyLayoutCompiler.GetOrCreateTopologyTemplate(body);
                     if (tmpl == null) continue;
 
-                    builder.AppendLine($"    <Species label=\"{ExportUtilities.EscapeXml(thing.LabelCap.ToString())}\" bodyDef=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" core=\"{tmpl.Counts.CoreParts}\" manip=\"{tmpl.Counts.ManipulationParts}\" move=\"{tmpl.Counts.MovingParts}\" dual=\"{tmpl.Counts.DualLimbs}\" head=\"{tmpl.Counts.HeadParts}\" />");
+                    builder.AppendLine(FormattableString.Invariant($"    <Species label=\"{ExportUtilities.EscapeXml(thing.LabelCap.ToString())}\" bodyDef=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" core=\"{tmpl.Counts.CoreParts}\" manip=\"{tmpl.Counts.ManipulationParts}\" move=\"{tmpl.Counts.MovingParts}\" dual=\"{tmpl.Counts.DualLimbs}\" head=\"{tmpl.Counts.HeadParts}\" />"));
                 }
                 builder.AppendLine("  </MacroSpeciesSummary>");
             }
@@ -224,8 +224,8 @@ namespace OverHaulers
                     out float normArm,
                     out float normLeg);
 
-                builder.AppendLine($"    <BodyDef defName=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" corePart=\"{ExportUtilities.EscapeXml(tmpl.CorePart?.def?.defName ?? "None")}\" headPart=\"{ExportUtilities.EscapeXml(tmpl.HeadPart?.def?.defName ?? "None")}\">");
-                builder.AppendLine($"      <RegionalMassBudgets torsoPct=\"{normTorso:P3}\" armsPct=\"{normArm:P3}\" legsPct=\"{normLeg:P3}\" />");
+                builder.AppendLine(FormattableString.Invariant($"    <BodyDef defName=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" corePart=\"{ExportUtilities.EscapeXml(tmpl.CorePart?.def?.defName ?? "None")}\" headPart=\"{ExportUtilities.EscapeXml(tmpl.HeadPart?.def?.defName ?? "None")}\">"));
+                builder.AppendLine(FormattableString.Invariant($"      <RegionalMassBudgets torsoPct=\"{normTorso:P3}\" armsPct=\"{normArm:P3}\" legsPct=\"{normLeg:P3}\" />"));
 
                 builder.AppendLine("      <SkeletalHierarchy>");
                 for (int c = 0; c < tmpl.PartCount; c++)
@@ -240,10 +240,10 @@ namespace OverHaulers
                     string parentDef = parentIdx != -1 ? tmpl.IndexedParts[parentIdx].def.defName : "ROOT";
 
                     string weightModelAttr = tmpl.WeightModels[idx] == LimbWeightModel.NotApplicable ? "" : $" weightModel=\"{tmpl.WeightModels[idx]}\"";
-                    string rootAttr = tmpl.RootPartIndex[idx] >= 0 ? $" rootPartIndex=\"{tmpl.RootPartIndex[idx]}\" depth=\"{tmpl.Depth[idx]}\" siblingCount=\"{tmpl.SiblingCount[idx]}\"" : "";
+                    string rootAttr = tmpl.RootPartIndex[idx] >= 0 ? FormattableString.Invariant($" rootPartIndex=\"{tmpl.RootPartIndex[idx]}\" depth=\"{tmpl.Depth[idx]}\" siblingCount=\"{tmpl.SiblingCount[idx]}\"") : "";
                     string flagsAttr = (tmpl.IsOrgan[idx] ? " isOrgan=\"true\"" : "") + (tmpl.WasReclaimedAsAnchor[idx] ? " wasReclaimedAsAnchor=\"true\"" : "");
 
-                    builder.AppendLine($"        <Part index=\"{idx}\" label=\"{ExportUtilities.EscapeXml(part.LabelCap.ToString())}\" def=\"{ExportUtilities.EscapeXml(part.def.defName)}\" type=\"{type}\" staticWeight=\"{(tmpl.StaticWeightFactors[idx] * 100f):F3}%\" parentIndex=\"{parentIdx}\" parentDef=\"{ExportUtilities.EscapeXml(parentDef)}\" hitPoints=\"{tmpl.HitPoints[idx]}\" tags=\"{ExportUtilities.EscapeXml(tmpl.TagsDisplay[idx])}\" groups=\"{ExportUtilities.EscapeXml(tmpl.GroupsDisplay[idx])}\"{weightModelAttr}{rootAttr}{flagsAttr} />");
+                    builder.AppendLine(FormattableString.Invariant($"        <Part index=\"{idx}\" label=\"{ExportUtilities.EscapeXml(part.LabelCap.ToString())}\" def=\"{ExportUtilities.EscapeXml(part.def.defName)}\" type=\"{type}\" staticWeight=\"{(tmpl.StaticWeightFactors[idx] * 100f):F3}%\" parentIndex=\"{parentIdx}\" parentDef=\"{ExportUtilities.EscapeXml(parentDef)}\" hitPoints=\"{tmpl.HitPoints[idx]}\" tags=\"{ExportUtilities.EscapeXml(tmpl.TagsDisplay[idx])}\" groups=\"{ExportUtilities.EscapeXml(tmpl.GroupsDisplay[idx])}\"{weightModelAttr}{rootAttr}{flagsAttr} />"));
                 }
                 builder.AppendLine("      </SkeletalHierarchy>");
                 builder.AppendLine("    </BodyDef>");

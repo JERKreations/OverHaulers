@@ -9,6 +9,64 @@ namespace OverHaulers
     {
         #region 1. SOLVER CHECKS
 
+        private readonly struct MissingTopologySource : IAnatomicalDataSource
+        {
+            public int EntityId => 0;
+            public string EntityLabel => "self-check";
+            public BodyDef BodyDef => null;
+            public float BaseBodySize => 1f;
+            public bool IsValidBiologicalState => true;
+            public float GetCapacityLevel(PawnCapacityDef capacity) => 1f;
+            public float GetPartEfficiency(BodyPartRecord part, float defaultRatedEfficiency) => defaultRatedEfficiency;
+            public float GetPartMaxHealth(BodyPartRecord part) => 1f;
+            public void IngressPathology(AnatomicalWorkspace workspace, bool populateColdMetadata) { }
+            public float ResolveBaselineCapacity() => 0f;
+        }
+
+        /// <summary>Verifies lease ownership and deferred reset while workspaces are in use.</summary>
+        private static void CheckWorkspaceLeaseSafety(SelfCheckContext ctx)
+        {
+            WorkspacePool.WorkspaceLease first = WorkspacePool.LeaseWorkspace();
+            WorkspacePool.WorkspaceLease stale = first;
+            first.Dispose();
+
+            WorkspacePool.WorkspaceLease second = WorkspacePool.LeaseWorkspace();
+            try
+            {
+                Expect.True(ReferenceEquals(first.Workspace, second.Workspace), "released workspace should be reused");
+                stale.Dispose();
+
+                using (WorkspacePool.WorkspaceLease third = WorkspacePool.LeaseWorkspace())
+                {
+                    Expect.True(!ReferenceEquals(second.Workspace, third.Workspace), "stale lease must not release an active workspace");
+                }
+            }
+            finally
+            {
+                second.Dispose();
+                stale.Dispose();
+            }
+
+            AnatomicalWorkspace beforeReset;
+            using (WorkspacePool.WorkspaceLease active = WorkspacePool.LeaseWorkspace())
+            {
+                beforeReset = active.Workspace;
+                beforeReset.HealthFractions[0] = 0.75f;
+                WorkspacePool.ClearPools();
+                Expect.Equal(0.75f, beforeReset.HealthFractions[0], "reset must not clear an active workspace");
+
+                using (WorkspacePool.WorkspaceLease nested = WorkspacePool.LeaseWorkspace())
+                {
+                    Expect.True(!ReferenceEquals(beforeReset, nested.Workspace), "reset must not release an active slot");
+                }
+            }
+
+            using (WorkspacePool.WorkspaceLease afterReset = WorkspacePool.LeaseWorkspace())
+            {
+                Expect.True(!ReferenceEquals(beforeReset, afterReset.Workspace), "pool must refresh after active leases finish");
+            }
+        }
+
         /// <summary>
         /// Builds a sandbox harness bound to a subject, optionally with the representative wound set applied.
         /// </summary>
@@ -56,6 +114,17 @@ namespace OverHaulers
         /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
         private static void CheckSolverDeterminism(SelfCheckContext ctx)
         {
+            const float syntheticBaseline = 40f;
+            MassCapacityEvaluationResult missing = MassCapacitySolver.EvaluateMassCapacityWithStatus(
+                new MissingTopologySource(), syntheticBaseline, out bool missingSolved);
+            Expect.True(!missingSolved, "missing topology must be reported as a fallback");
+            Expect.Equal(syntheticBaseline, missing.FinalCapacity, "missing topology must retain its neutral fallback");
+
+            MassCapacityEvaluationResult invalid = MassCapacitySolver.EvaluateMassCapacityWithStatus(
+                new PawnAnatomicalSource(null), syntheticBaseline, out bool invalidSolved);
+            Expect.True(!invalidSolved, "invalid source must be reported as a fallback");
+            Expect.Equal(syntheticBaseline, invalid.FinalCapacity, "invalid source must retain its neutral fallback");
+
             TestSubjectEntry subject = TestSubjectRegistry.GetDefaultSubject();
             if (subject?.BodyDef == null)
             {
@@ -68,6 +137,10 @@ namespace OverHaulers
             {
                 float baseline = SpeciesBaselineCalibration.ResolveSpeciesBaseline(harness.SandboxPawn);
                 float first = SolveOnce(harness.SandboxPawn, baseline);
+                MassCapacityEvaluationResult completed = MassCapacitySolver.EvaluateMassCapacityWithStatus(
+                    new PawnAnatomicalSource(harness.SandboxPawn), baseline, out bool solved);
+                Expect.True(solved, "valid source must report a completed solve");
+                Expect.Equal(first, completed.SolvedOffset, "reported solve must preserve the offset");
 
                 for (int i = 0; i < 3; i++)
                 {

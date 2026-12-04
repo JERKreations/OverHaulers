@@ -74,14 +74,50 @@ namespace OverHaulers
             if (p == null) return;
             if (capacityCallDepth > 1) return;
 
+            // BREAKPOINT ANCHOR: Background Capacity Snapshot
+            if (!UnityData.IsInMainThread)
+            {
+                if (p.thingIDNumber <= 0 || SpeciesBaselineCalibration.IsResolvingBaseline ||
+                    !MassSnapshotCache.TryReadState(p.thingIDNumber, out float offset, out bool baselineBlocked))
+                {
+                    return;
+                }
+
+                if (IntegrationPipeline.IsForeignStatAdopted && !IntegrationPipeline.IsAdoptedStatAdditiveBonus)
+                {
+                    __result = MassCapacitySolver.EnforceHardCompatibilitySafetyFloorForPawn(__result, p);
+                    if (IntegrationPipeline.ActiveProfileSyncFormationCapacity && explanation != null)
+                    {
+                        StatDef adoptedStat = IntegrationPipeline.ActiveMassCapacityStat;
+                        float finalCapacity = adoptedStat != null ? p.GetStatValue(adoptedStat) : __result;
+                        if (MassCapacitySolver.ActiveConfiguration.EnableHardCompatibilitySafetyFloor &&
+                            finalCapacity < MassCapacitySolver.HardCompatibilitySafetyFloorKg)
+                        {
+                            finalCapacity = MassCapacitySolver.HardCompatibilitySafetyFloorKg;
+                        }
+                        SyncFormationCapacityEntry(explanation, p, finalCapacity);
+                    }
+                    return;
+                }
+
+                if (baselineBlocked) return;
+                __result += offset;
+                __result = MassCapacitySolver.EnforceHardCompatibilitySafetyFloorForPawn(__result, p);
+                if (explanation != null) SyncFormationCapacityEntry(explanation, p, __result);
+                return;
+            }
+
             // RE-ENTRANCY & ADOPTION SHIELD:
             // When a total-capacity foreign stat is adopted, numerical offset delivery is handled by MassCapacityStatPart.
             // In additive de-duplicate-only mode, the foreign stat's value stays untouched and MassUtility.Capacity delivers the offset here.
             if (IntegrationPipeline.IsForeignStatAdopted && !IntegrationPipeline.IsAdoptedStatAdditiveBonus)
             {
-                bool enforceFloorForPawn = !SpeciesBaselineCalibration.IsResolvingBaseline &&
-                    p.thingIDNumber > 0 &&
-                    PawnDataRegistry.CanCarryCaravanMass(p);
+                bool isLivePawn = !SpeciesBaselineCalibration.IsResolvingBaseline && p.thingIDNumber > 0;
+                bool enforceFloorForPawn = isLivePawn && PawnDataRegistry.CanCarryCaravanMass(p);
+                if (isLivePawn && !enforceFloorForPawn)
+                {
+                    PawnDataRegistry.EvictIneligiblePawnIfCached(p.thingIDNumber);
+                }
 
                 if (enforceFloorForPawn)
                 {
@@ -110,7 +146,12 @@ namespace OverHaulers
             if (SpeciesBaselineCalibration.IsResolvingBaseline) return;
 
             // INGRESS GATE: Completely skip un-ID'd / headless dummy shells and non-caravan species during live play
-            if (p.thingIDNumber <= 0 || !PawnDataRegistry.CanCarryCaravanMass(p)) return;
+            if (p.thingIDNumber <= 0) return;
+            if (!PawnDataRegistry.CanCarryCaravanMass(p))
+            {
+                PawnDataRegistry.EvictIneligiblePawnIfCached(p.thingIDNumber);
+                return;
+            }
 
             // FAST-PATH: If cache node is fresh and valid, bypass baseline resolution and BodySize getters
             if (PawnDataRegistry.TryGetFreshSnapshot(p.thingIDNumber, out FreshMassSnapshot cached))

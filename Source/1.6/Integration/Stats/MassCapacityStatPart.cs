@@ -40,15 +40,26 @@ namespace OverHaulers
             // EARLY EXIT: If we are already transforming this stat (re-entrancy), skip to prevent double-counting.
             if (isTransforming) return;
 
-            if (statRequest.HasThing && statRequest.Thing is Pawn pawn && PawnDataRegistry.CanCarryCaravanMass(pawn))
+            if (statRequest.HasThing && statRequest.Thing is Pawn pawn)
             {
                 // BREAKPOINT ANCHOR: Headless Dummy Shield
                 if (pawn.thingIDNumber <= 0) return;
+                if (UnityData.IsInMainThread && !PawnDataRegistry.CanCarryCaravanMass(pawn))
+                {
+                    PawnDataRegistry.EvictIneligiblePawnIfCached(pawn.thingIDNumber);
+                    return;
+                }
 
                 isTransforming = true;
                 try
                 {
-                    if (PawnDataRegistry.TryGetFreshSnapshot(pawn.thingIDNumber, out FreshMassSnapshot cached))
+                    if (!UnityData.IsInMainThread)
+                    {
+                        // BREAKPOINT ANCHOR: Background Adopted Stat Snapshot
+                        if (!MassSnapshotCache.TryReadOffset(pawn.thingIDNumber, out float offset)) return;
+                        val += offset;
+                    }
+                    else if (PawnDataRegistry.TryGetFreshSnapshot(pawn.thingIDNumber, out FreshMassSnapshot cached))
                     {
                         val += cached.Offset;
                     }

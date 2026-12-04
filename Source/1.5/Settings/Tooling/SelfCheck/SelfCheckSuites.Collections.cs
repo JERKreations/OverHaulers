@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace OverHaulers
@@ -5,6 +6,23 @@ namespace OverHaulers
     internal static partial class SelfCheckSuites
     {
         #region 1. COLLECTION CHECKS
+
+        /// <summary>Verifies reset accounting when an invalidation producer has reserved a slot but not yet enqueued.</summary>
+        private static void CheckDeferredInvalidationReset(SelfCheckContext ctx)
+        {
+            ConcurrentQueue<int> queue = new ConcurrentQueue<int>();
+            queue.Enqueue(1);
+            int reservations = 2;
+
+            PawnDataRegistry.DiscardDeferredInvalidations(queue, ref reservations);
+            Expect.Equal(1, reservations, "reset must retain the in-flight reservation");
+            Expect.True(queue.IsEmpty, "reset must discard queued invalidations");
+
+            queue.Enqueue(2);
+            PawnDataRegistry.DiscardDeferredInvalidations(queue, ref reservations);
+            Expect.Equal(0, reservations, "a late enqueue must be counted until it is discarded");
+            Expect.True(queue.IsEmpty, "late invalidation must be discarded");
+        }
 
         /// <summary>
         /// Verifies the unique list rejects nulls and duplicates, preserves insertion order, merges, clears and enumerates correctly.

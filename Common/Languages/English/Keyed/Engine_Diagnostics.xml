@@ -6,6 +6,8 @@
   <!-- ========================================================================= -->
   <OverHaulers_Event_Settings_Migrated>Migrated user settings schema from v{0} to v{1}.</OverHaulers_Event_Settings_Migrated>
   <OverHaulers_Event_Settings_SchemaNewer>Settings file was created by a newer mod schema (v{0} &gt; active v{1}); compatible values were preserved and clamped safely.</OverHaulers_Event_Settings_SchemaNewer>
+  <OverHaulers_Event_Settings_SchemaNewerProtected>Settings file uses a newer schema (v{0} &gt; active v{1}); the file is protected and changes apply only for this session.</OverHaulers_Event_Settings_SchemaNewerProtected>
+  <OverHaulers_Event_Settings_WriteProtected>Settings were not saved because the file uses a newer schema; changes apply only for this session.</OverHaulers_Event_Settings_WriteProtected>
   <OverHaulers_Event_Integration_StatPresentationBound>Adopted caravan mass capacity stat '{0}' (Owner: {1}, Suffix: '{2}').</OverHaulers_Event_Integration_StatPresentationBound>
   <OverHaulers_Event_Integration_CapacityFactorNeutralized>Neutralized capacity factor '{0}' on adopted stat '{1}'.</OverHaulers_Event_Integration_CapacityFactorNeutralized>
   <OverHaulers_Event_Integration_HarmonyInitialized>Harmony compatibility initialized ({0} ms, one-time): {1} engine hooks applied.</OverHaulers_Event_Integration_HarmonyInitialized>
@@ -57,6 +59,7 @@
   <OverHaulers_Log_PerformanceReport_Queries>  • Total Registry Queries: {0} (Main Thread: {1} | Background Worker Threads: {2})</OverHaulers_Log_PerformanceReport_Queries>
   <OverHaulers_Log_PerformanceReport_Cache>  • Cache Hit Efficiency: {0}% (Hits: {1} | Recalculations: {2})</OverHaulers_Log_PerformanceReport_Cache>
   <OverHaulers_Log_PerformanceReport_CacheDetailed>  • Cache Hit Efficiency: Total {0}% | Main {1}% (Hits: {2} | Recalcs: {3}) | Background {4}% (Hits: {5} | Misses: {6})</OverHaulers_Log_PerformanceReport_CacheDetailed>
+  <OverHaulers_Log_PerformanceReport_NativeStatBackground>  • Native stat background queries: {0} snapshot hits | {1} eligible fallback attempts | {2} ineligible after snapshot miss</OverHaulers_Log_PerformanceReport_NativeStatBackground>
   <OverHaulers_Log_PerformanceReport_PresentationDetailed>  • Presentation UI Cache: {0}/{1} in rotation | Hits: {2} ({3}%) | Misses: {4} | Recycles: {5}</OverHaulers_Log_PerformanceReport_PresentationDetailed>
 
   <!-- Snapshot Table & Probing Health -->

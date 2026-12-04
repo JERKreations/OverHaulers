@@ -148,6 +148,7 @@ namespace OverHaulers
             }
 
             CheckPass02ModdedLimbHeuristics();
+            CheckMixedLimbChannelConservation();
 
             ctx.Note(uncompiled > 0
                 ? "OverHaulers_SelfCheck_Note_TopologyPartial".Translate(checkedCount, uncompiled).ToString()
@@ -155,6 +156,7 @@ namespace OverHaulers
         }
 
         private static BodyDef pass02HeuristicFixtureBody;
+        private static BodyDef mixedLimbFixtureBody;
 
         /// <summary>
         /// Verifies Pass 2 limb inheritance for untagged distal segments on 2-segment modded limbs and
@@ -213,6 +215,75 @@ namespace OverHaulers
                 "explicit BodyPartModExtension.partType must not be reclaimed to CorePart");
             Expect.Equal(1, template.Counts.MovingParts, "moving limb root count in synthetic Pass 2 fixture");
             Expect.Equal(1, template.Counts.ManipulationParts, "manipulation limb root count in synthetic Pass 2 fixture");
+        }
+
+        /// <summary>
+        /// Verifies explicit mixed-segment classifications and equal per-channel shares across physical limb roots.
+        /// </summary>
+        private static void CheckMixedLimbChannelConservation()
+        {
+            if (mixedLimbFixtureBody == null)
+            {
+                BodyDef body = new BodyDef { defName = "OH_SelfCheck_MixedLimbChannels" };
+                BodyPartDef torsoDef = new BodyPartDef { defName = "OH_SelfCheck_MixedTorso", label = "torso", hitPoints = 40 };
+                BodyPartDef manipDef = CreateMixedLimbDef("OH_SelfCheck_MixedManip", PartType.ManipulationPart);
+                BodyPartDef dualDef = CreateMixedLimbDef("OH_SelfCheck_MixedDual", PartType.DualLimb);
+                BodyPartDef moveDef = CreateMixedLimbDef("OH_SelfCheck_MixedMove", PartType.MovingPart);
+                BodyPartDef childManipDef = CreateMixedLimbDef("OH_SelfCheck_MixedChildManip", PartType.ManipulationPart);
+                ((BodyPartModExtension)manipDef.modExtensions[0]).ignoreLimbDepthDecay = true;
+
+                BodyPartRecord torso = new BodyPartRecord { def = torsoDef, body = body, coverageAbs = 0.5f };
+                BodyPartRecord firstRoot = new BodyPartRecord { def = manipDef, body = body, parent = torso, coverageAbs = 0.1f };
+                BodyPartRecord firstChild = new BodyPartRecord { def = dualDef, body = body, parent = firstRoot, coverageAbs = 0.1f };
+                BodyPartRecord secondRoot = new BodyPartRecord { def = moveDef, body = body, parent = torso, coverageAbs = 0.1f };
+                BodyPartRecord secondChild = new BodyPartRecord { def = childManipDef, body = body, parent = secondRoot, coverageAbs = 0.1f };
+
+                torso.parts.Add(firstRoot);
+                firstRoot.parts.Add(firstChild);
+                torso.parts.Add(secondRoot);
+                secondRoot.parts.Add(secondChild);
+                body.corePart = torso;
+                body.AllParts.Add(torso);
+                body.AllParts.Add(firstChild);
+                body.AllParts.Add(firstRoot);
+                body.AllParts.Add(secondChild);
+                body.AllParts.Add(secondRoot);
+                mixedLimbFixtureBody = body;
+            }
+
+            SpeciesTopologyTemplate template = TopologyLayoutCompiler.CompileTemplateUncached(mixedLimbFixtureBody);
+            Expect.True(template != null && template.PartCount == 5, "mixed limb fixture failed to compile");
+            Expect.True(template.PartTypes[1] == PartType.DualLimb && template.PartTypes[2] == PartType.ManipulationPart &&
+                        template.PartTypes[3] == PartType.ManipulationPart && template.PartTypes[4] == PartType.MovingPart,
+                "mixed limb segment overrides must remain authoritative");
+            Expect.Equal(2, template.Counts.DualLimbs, "mixed physical limb roots must count once in each channel");
+            Expect.Equal(0, template.Counts.ManipulationParts, "mixed limb roots must not also count as manipulation-only");
+            Expect.Equal(0, template.Counts.MovingParts, "mixed limb roots must not also count as moving-only");
+            Expect.True(template.RootPartIndex[1] == 2 && template.RootPartIndex[3] == 4,
+                "mixed segments must retain their physical limb root");
+            Expect.True(template.WeightModels[1] == LimbWeightModel.ExplicitOverride &&
+                        System.Math.Abs(template.WeightManipulation[1] - template.WeightManipulation[2]) < 0.0001f,
+                "limb depth-decay exemption must propagate across an explicit channel change");
+
+            for (int child = 1; child <= 3; child += 2)
+            {
+                float manipWeight = template.WeightManipulation[child] + template.WeightManipulation[child + 1];
+                float moveWeight = template.WeightMoving[child] + template.WeightMoving[child + 1];
+                Expect.True(System.Math.Abs(manipWeight - 0.5f) < 0.0001f &&
+                            System.Math.Abs(moveWeight - 0.5f) < 0.0001f,
+                    "each mixed limb must receive half of each channel, got " + manipWeight + " and " + moveWeight);
+            }
+        }
+
+        private static BodyPartDef CreateMixedLimbDef(string defName, PartType type)
+        {
+            return new BodyPartDef
+            {
+                defName = defName,
+                label = defName,
+                hitPoints = 20,
+                modExtensions = new List<DefModExtension> { new BodyPartModExtension { partType = type } }
+            };
         }
 
         #endregion

@@ -23,7 +23,8 @@ namespace OverHaulers
         ApplyDamage = 2,
         ApplyCondition = 3,
         RemoveBodyPart = 4,
-        RestoreNaturalPart = 5
+        RestoreNaturalPart = 5,
+        RestoreNaturalBranchDirectly = 6
     }
 
     /// <summary>Classifies one resolved live change for review.</summary>

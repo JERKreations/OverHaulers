@@ -7,7 +7,7 @@ namespace OverHaulers
     /// [INT-01] Central Harmony bootstrap orchestrator.
     /// Manages master patch registration pipelines, dynamic safety hook lifecycles,
     /// and third-party compatibility bridges across modular partial domains.
-    /// Resides under Source/Integration/Patches/.
+    /// Resides under Source/1.6/Integration/Patches/.
     /// </summary>
     public static partial class HarmonySetup
     {
@@ -25,7 +25,7 @@ namespace OverHaulers
         /// <summary>
         /// [INT-01] Explicitly initializes the master Harmony compatibility layer, patches, and integration pipeline.
         /// Invoked deterministically by <see cref="OverHaulersLifecycle"/> during engine bootstrap.
-        /// Thread-safe and idempotent; executes in 1 CPU cycle once initialized.
+        /// Repeated calls after initialization have no effect.
         /// </summary>
         public static void EnsureInitialized()
         {

@@ -83,6 +83,12 @@ namespace OverHaulers
         public void ResetPool()
         {
             ResetNodePool();
+            EvaluatedParts.Clear();
+            ClearAilments();
+            Array.Clear(CapacityLevels, 0, CapacityLevels.Length);
+            TotalMultiplier = 1.0f;
+            Offset = 0f;
+            FinalCapacity = 0f;
             ConsciousnessLevel = 1.0f;
             ConfigurablePercentileFloorPercent = 0f;
             ConfigurablePercentileFloorKg = 0f;

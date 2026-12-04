@@ -232,6 +232,16 @@ namespace OverHaulers
             TSource source,
             float baselineCapacity) where TSource : struct, IAnatomicalDataSource
         {
+            return EvaluateMassCapacityWithStatus(source, baselineCapacity, out _);
+        }
+
+        /// <summary>Evaluates a source and distinguishes completed solves from neutral fallbacks.</summary>
+        internal static MassCapacityEvaluationResult EvaluateMassCapacityWithStatus<TSource>(
+            TSource source,
+            float baselineCapacity,
+            out bool solved) where TSource : struct, IAnatomicalDataSource
+        {
+            solved = false;
             if (!source.IsValidBiologicalState)
             {
                 return CreateNeutralFallback(baselineCapacity);
@@ -239,10 +249,14 @@ namespace OverHaulers
 
             try
             {
+                MassCapacityEvaluationResult result;
+                bool completed;
                 using (WorkspacePool.WorkspaceLease lease = WorkspacePool.LeaseWorkspace())
                 {
-                    return SolveSource(source, baselineCapacity, lease.Workspace, populateColdMetadata: false);
+                    result = SolveSource(source, baselineCapacity, lease.Workspace, false, out completed);
                 }
+                solved = completed;
+                return result;
             }
             catch (Exception ex)
             {
@@ -347,13 +361,16 @@ namespace OverHaulers
         /// <param name="biologicalBaseline">The baseline biological mass capacity for the pawn.</param>
         /// <param name="workspace">The anatomical workspace containing contiguous SoA arrays for the pawn.</param>
         /// <param name="populateColdMetadata">Flag indicating whether to populate cold metadata during compilation.</param>
+        /// <param name="solved">True when a topology was available and the solver completed.</param>
         /// <returns>The evaluated mass capacity result for the pawn.</returns>
         internal static MassCapacityEvaluationResult SolveSource<TSource>(
             TSource source,
             float biologicalBaseline,
             AnatomicalWorkspace workspace,
-            bool populateColdMetadata) where TSource : struct, IAnatomicalDataSource
+            bool populateColdMetadata,
+            out bool solved) where TSource : struct, IAnatomicalDataSource
         {
+            solved = false;
             SpeciesTopologyTemplate template = TopologyLayoutCompiler.GetOrCreateTopologyTemplate(source.BodyDef);
             if (template == null)
             {
@@ -379,7 +396,9 @@ namespace OverHaulers
                 biologicalBaseline, partCounts, in activeConfig, in snapshot);
 
             // BREAKPOINT ANCHOR: Execute canonical numerical pipeline
-            return SolveInternal(workspace, in context, biologicalBaseline, source.EntityLabel, source.EntityId);
+            MassCapacityEvaluationResult result = SolveInternal(workspace, in context, biologicalBaseline, source.EntityLabel, source.EntityId);
+            solved = true;
+            return result;
         }
 
         /// <summary>

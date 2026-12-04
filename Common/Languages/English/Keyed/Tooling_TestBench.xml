@@ -19,6 +19,8 @@
   <OverHaulers_TestBench_ExportOption_Archetype>Archetype: {0} [{1}]</OverHaulers_TestBench_ExportOption_Archetype>
   <OverHaulers_TestBench_ExportOption_FullCensus>Full Census (All Loaded) [{0}]</OverHaulers_TestBench_ExportOption_FullCensus>
   <OverHaulers_TestBench_ExportedMessage>[Over Haulers] Detailed census exported to: {0}</OverHaulers_TestBench_ExportedMessage>
+  <OverHaulers_Message_DiagnosticExported>[Over Haulers] Diagnostic report exported to: {0}</OverHaulers_Message_DiagnosticExported>
+  <OverHaulers_Message_DiagnosticExportFailed>[Over Haulers] Diagnostic export failed. Check the log for details.</OverHaulers_Message_DiagnosticExportFailed>
 
   <!-- ========================================================================= -->
   <!-- [SEC-11.B] SEARCHABLE TEST SUBJECT PICKER DIALOG                          -->
@@ -89,7 +91,7 @@
   <OverHaulers_PartType_DualLimb>Dual (Manip / Move) Limb</OverHaulers_PartType_DualLimb>
   <OverHaulers_PartType_Organ>Internal Metabolic Organ</OverHaulers_PartType_Organ>
   <OverHaulers_PartType_VirtualAnchor>Apparel / Virtual Anchor</OverHaulers_PartType_VirtualAnchor>
-  <OverHaulers_VirtualAnchor_Tooltip>Virtual non-targetable equipment anchor (e.g. Utility/Belt layer). Does not carry structural weight or take direct combat damage.</OverHaulers_VirtualAnchor_Tooltip>
+  <OverHaulers_VirtualAnchor_Tooltip>Virtual equipment anchor (e.g. Utility/Belt layer). Does not carry structural weight or take direct combat damage.</OverHaulers_VirtualAnchor_Tooltip>
 
   <!-- ========================================================================= -->
   <!-- [SEC-11.E] UNIVERSAL SANDBOX SURGERY & PLANNER CONTROLS                   -->
@@ -120,6 +122,7 @@
   <OverHaulers_Sandbox_Condition_StageNumber>Stage {0}</OverHaulers_Sandbox_Condition_StageNumber>
   <OverHaulers_Sandbox_Condition_StageOption>{0} (severity {1})</OverHaulers_Sandbox_Condition_StageOption>
   <OverHaulers_Sandbox_Condition_Error>Could not update the simulated condition. Check the log; reset the sandbox if its state is inconsistent.</OverHaulers_Sandbox_Condition_Error>
+  <OverHaulers_Sandbox_PartState_Error>Could not change the sandbox branch. Check the log and reset the sandbox before continuing.</OverHaulers_Sandbox_PartState_Error>
   <OverHaulers_Sandbox_ImmediateDeath>Warning: the engine's immediate death check considers this state lethal.</OverHaulers_Sandbox_ImmediateDeath>
   <OverHaulers_Sandbox_DeathCheckUnavailable>Warning: the immediate death check could not be evaluated.</OverHaulers_Sandbox_DeathCheckUnavailable>
   <OverHaulers_Sandbox_ExpandAll>Expand</OverHaulers_Sandbox_ExpandAll>
@@ -137,6 +140,11 @@
   <OverHaulers_Op_DamageEntry>{0}: {1} remaining-health damage</OverHaulers_Op_DamageEntry>
   <OverHaulers_Op_RemovePart>Remove Part: {0}</OverHaulers_Op_RemovePart>
   <OverHaulers_Op_RestoreNaturalPart>Restore Natural Part: {0}</OverHaulers_Op_RestoreNaturalPart>
+  <OverHaulers_Op_RemovePartDirectly>Remove Part</OverHaulers_Op_RemovePartDirectly>
+  <OverHaulers_Op_RemovePartDirectly_Tooltip>Directly removes this part and its descendants without a surgery recipe. Removing vital parts can be lethal when applied to a live pawn.</OverHaulers_Op_RemovePartDirectly_Tooltip>
+  <OverHaulers_Op_RemovalUnavailable>{0} (unavailable)</OverHaulers_Op_RemovalUnavailable>
+  <OverHaulers_Op_RestoreNaturalBranchDirectly>Restore Natural Branch</OverHaulers_Op_RestoreNaturalBranchDirectly>
+  <OverHaulers_Op_RestoreNaturalBranchDirectly_Tooltip>Directly restores this part and its descendants without a surgery recipe. Removes removable health conditions and discards pending operation records in the branch; conditions marked to survive restoration remain.</OverHaulers_Op_RestoreNaturalBranchDirectly_Tooltip>
   <OverHaulers_Op_Revert>↺ Revert to Source</OverHaulers_Op_Revert>
   <OverHaulers_Op_DisabledParentProsthetic>Disabled by parent part status</OverHaulers_Op_DisabledParentProsthetic>
   <OverHaulers_Op_DisabledParentMissing>Disabled: parent part missing</OverHaulers_Op_DisabledParentMissing>
@@ -158,13 +166,23 @@
   <OverHaulers_LiveChange_Status_Ready>Apply</OverHaulers_LiveChange_Status_Ready>
   <OverHaulers_LiveChange_Status_Omitted>Sandbox only / blocked</OverHaulers_LiveChange_Status_Omitted>
   <OverHaulers_LiveChange_BypassWarning>This applies vetted physical outcomes immediately. It bypasses ingredients, surgeon work, medicine, surgery queues, failure chances, and armor/apparel absorption. Native pawn damage modifiers can still affect the final result. Simulation-only states such as pregnancy, substances, addiction, and genetics are never applied.</OverHaulers_LiveChange_BypassWarning>
+  <OverHaulers_LiveChange_DeathCheckLethal>Warning: the engine's immediate death check considers the current sandbox state lethal.</OverHaulers_LiveChange_DeathCheckLethal>
+  <OverHaulers_LiveChange_DeathCheckNotLethal>The engine's immediate death check does not consider the current sandbox state lethal.</OverHaulers_LiveChange_DeathCheckNotLethal>
+  <OverHaulers_LiveChange_DeathCheckUnavailable>Warning: the sandbox's immediate death check could not be evaluated.</OverHaulers_LiveChange_DeathCheckUnavailable>
+  <OverHaulers_LiveChange_DeathCheckCaveat>Warning: this check is advisory, not a guarantee of live survival. The live pawn and applied changes can differ from the sandbox, and an intermediate outcome can kill the pawn even if the final sandbox state appears safe.</OverHaulers_LiveChange_DeathCheckCaveat>
+  <OverHaulers_LiveChange_DirectRestorationWarning>Direct natural restoration is not a surgery. It removes injuries, replacements, implants and other removable health conditions from the selected part and all descendants at execution time; conditions marked to survive restoration remain. The engine will check the pawn's health afterward.</OverHaulers_LiveChange_DirectRestorationWarning>
+  <OverHaulers_LiveChange_DirectRemovalWarning>Direct removal is not a surgery. It removes the selected part and its descendants without returning items. Removing vital parts, including the core or consciousness sources, can kill the pawn.</OverHaulers_LiveChange_DirectRemovalWarning>
+  <OverHaulers_LiveChange_SandboxResetWarning>After an outcome is attempted, the sandbox is refreshed from the live pawn and all pending simulations are cleared, including sandbox-only and failed changes.</OverHaulers_LiveChange_SandboxResetWarning>
   <OverHaulers_LiveChange_NoReadyChanges>The current sandbox contains no supported live physical outcomes.</OverHaulers_LiveChange_NoReadyChanges>
   <OverHaulers_LiveChange_AppliedMessage>Applied {0} physical outcome(s); {1} failed revalidation or execution.</OverHaulers_LiveChange_AppliedMessage>
   <OverHaulers_LiveChange_NoneApplied>No reviewed live outcomes were applied.</OverHaulers_LiveChange_NoneApplied>
   <OverHaulers_LiveChange_Error>Could not apply the reviewed live pawn changes. Check the log before retrying.</OverHaulers_LiveChange_Error>
+  <OverHaulers_LiveChange_PartialFailure>Applied {0} physical outcome(s); {1} failed. A failed outcome may have changed the pawn. Remaining outcomes were not attempted, and the sandbox was refreshed. Inspect the pawn and log before retrying.</OverHaulers_LiveChange_PartialFailure>
+  <OverHaulers_LiveChange_ErrorPossiblyPartial>Could not finish applying the reviewed changes. The pawn may have changed; inspect it and check the log before retrying.</OverHaulers_LiveChange_ErrorPossiblyPartial>
   <OverHaulers_LiveChange_Reason_SimulationOnly>simulation-only state</OverHaulers_LiveChange_Reason_SimulationOnly>
   <OverHaulers_LiveChange_Reason_StalePawn>the live pawn is no longer available</OverHaulers_LiveChange_Reason_StalePawn>
   <OverHaulers_LiveChange_Reason_StaleTarget>the body-part target changed or is missing</OverHaulers_LiveChange_Reason_StaleTarget>
+  <OverHaulers_LiveChange_Reason_RemovalBlocked>the body-part branch is no longer removable</OverHaulers_LiveChange_Reason_RemovalBlocked>
   <OverHaulers_LiveChange_Reason_UnsupportedWorker>the recipe worker has no vetted instant physical-outcome adapter</OverHaulers_LiveChange_Reason_UnsupportedWorker>
   <OverHaulers_LiveChange_Reason_NotAvailable>the native recipe is no longer available for this target</OverHaulers_LiveChange_Reason_NotAvailable>
   <OverHaulers_LiveChange_Reason_WorkerRejected>the native recipe worker rejected the live pawn state</OverHaulers_LiveChange_Reason_WorkerRejected>

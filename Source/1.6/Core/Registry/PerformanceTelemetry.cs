@@ -114,6 +114,10 @@ namespace OverHaulers
         private static int backgroundHits = 0;
         private static int backgroundMisses = 0;
 
+        private static int nativeStatSnapshotHits = 0;
+        private static int nativeStatFallbacks = 0;
+        private static int nativeStatIneligible = 0;
+
         // Invalidation & lifecycle metrics
         private static int invalidations = 0;
         private static int culledInvalidations = 0;
@@ -224,6 +228,17 @@ namespace OverHaulers
         public static void IncrementBackgroundMiss()
         {
             if (isCacheMetricsActive) Interlocked.Increment(ref backgroundMisses);
+        }
+
+        /// <summary>Records a native background snapshot hit, eligible fallback attempt, or ineligible snapshot miss.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void RecordNativeStatBackgroundQuery(bool snapshotHit, bool eligible)
+        {
+            if (!isCacheMetricsActive) return;
+
+            if (snapshotHit) Interlocked.Increment(ref nativeStatSnapshotHits);
+            else if (eligible) Interlocked.Increment(ref nativeStatFallbacks);
+            else Interlocked.Increment(ref nativeStatIneligible);
         }
 
         /// <summary>
@@ -356,8 +371,16 @@ namespace OverHaulers
 
             Interlocked.Exchange(ref backgroundHits, 0);
             Interlocked.Exchange(ref backgroundMisses, 0);
+            DrainNativeStatBackgroundCounters(out _, out _, out _);
             Interlocked.Exchange(ref readerRetries, 0);
             Interlocked.Exchange(ref readerTimeouts, 0);
+        }
+
+        internal static void DrainNativeStatBackgroundCounters(out int hits, out int fallbacks, out int ineligible)
+        {
+            hits = Interlocked.Exchange(ref nativeStatSnapshotHits, 0);
+            fallbacks = Interlocked.Exchange(ref nativeStatFallbacks, 0);
+            ineligible = Interlocked.Exchange(ref nativeStatIneligible, 0);
         }
 
         /// <summary>
@@ -408,6 +431,7 @@ namespace OverHaulers
             // 2. Atomic counter reset for off-thread background workers
             int bgHits = Interlocked.Exchange(ref backgroundHits, 0);
             int bgMisses = Interlocked.Exchange(ref backgroundMisses, 0);
+            DrainNativeStatBackgroundCounters(out int nativeHits, out int nativeFallbacks, out int nativeIneligible);
             int retries = Interlocked.Exchange(ref readerRetries, 0);
             int timeouts = Interlocked.Exchange(ref readerTimeouts, 0);
 
@@ -474,7 +498,7 @@ namespace OverHaulers
                 presActive, presCap, presHits, presMisses, presHitRatio, presRecycles
             );
 
-            PerformanceReport.DispatchCumulativeReport(in snapshot);
+            PerformanceReport.DispatchCumulativeReportWithNativeStats(in snapshot, nativeHits, nativeFallbacks, nativeIneligible);
         }
 
         #endregion

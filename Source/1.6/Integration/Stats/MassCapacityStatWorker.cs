@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using RimWorld;
 using Verse;
 
@@ -8,11 +10,24 @@ namespace OverHaulers
     /// [INT-03] StatWorker for the native OverHaulers_CaravanMassCapacity stat.
     /// Handles stat evaluation, InfoCard explanation rendering, and hyperlinking when operating
     /// in native standalone presentation mode.
-    /// Resides under Source/Integration/Stats/.
+    /// Resides under Source\1.6\Integration\Stats\.
     /// </summary>
     public class MassCapacityStatWorker : StatWorker
     {
-        #region 1. STAT VISIBILITY & DEDUPLICATION GATE
+        #region 1. ISOLATED SNAPSHOT SOURCE
+
+        private SnapshotTable isolatedSnapshotTable;
+
+        /// <summary>Creates a worker with an isolated initial snapshot read; its fallback remains unchanged.</summary>
+        internal static MassCapacityStatWorker CreateWithIsolatedSnapshotTable(SnapshotTable table)
+        {
+            if (table == null) throw new ArgumentNullException(nameof(table));
+            return new MassCapacityStatWorker { isolatedSnapshotTable = table };
+        }
+
+        #endregion
+
+        #region 2. STAT VISIBILITY & DEDUPLICATION GATE
 
         /// <summary>
         /// Determines whether the native mass capacity stat should be displayed on the target's InfoCard.
@@ -36,10 +51,11 @@ namespace OverHaulers
 
         #endregion
 
-        #region 2. NATIVE VALUE CALCULATION
+        #region 3. NATIVE VALUE CALCULATION
 
         /// <summary>
-        /// Calculates the unfinalized capacity value directly from the species baseline and PawnDataRegistry.
+        /// Calculates the unfinalized capacity from the registry; background hits use the last published final capacity.
+        /// Background snapshot misses retain the existing baseline-resolution fallback.
         /// </summary>
         /// <param name="req">The stat request containing the pawn being evaluated.</param>
         /// <param name="applyPostProcess">Whether post-processing should be applied.</param>
@@ -48,7 +64,20 @@ namespace OverHaulers
         {
             if (req.HasThing && req.Thing is Pawn pawn && pawn.thingIDNumber > 0)
             {
-                if (!PawnDataRegistry.CanCarryCaravanMass(pawn))
+                // BREAKPOINT ANCHOR: Background Native Stat Snapshot
+                bool isBackground = !UnityData.IsInMainThread;
+                if (isBackground && TryReadFinalCapacity(pawn.thingIDNumber, out float finalCapacity))
+                {
+                    PerformanceTelemetry.RecordNativeStatBackgroundQuery(snapshotHit: true, eligible: true);
+                    return finalCapacity;
+                }
+
+                bool eligible = PawnDataRegistry.CanCarryCaravanMass(pawn);
+                if (isBackground)
+                {
+                    PerformanceTelemetry.RecordNativeStatBackgroundQuery(snapshotHit: false, eligible: eligible);
+                }
+                if (!eligible)
                 {
                     return 0f;
                 }
@@ -67,7 +96,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. INFOCARD EXPLANATION BREAKDOWN
+        #region 4. INFOCARD EXPLANATION BREAKDOWN
 
         /// <summary>
         /// Generates the complete anatomical report breakdown for the pawn's native InfoCard dialog.
@@ -96,7 +125,7 @@ namespace OverHaulers
 
         #endregion
 
-        #region 4. INFOCARD HYPERLINK DISPATCH
+        #region 5. INFOCARD HYPERLINK DISPATCH
 
         /// <summary>
         /// Retrieves clickable InfoCard hyperlinks for installed augmentations on the pawn.
@@ -106,6 +135,18 @@ namespace OverHaulers
         public override IEnumerable<Dialog_InfoCard.Hyperlink> GetInfoCardHyperlinks(StatRequest req)
         {
             return HyperlinkUtility.ResolveHyperlinks(req);
+        }
+
+        #endregion
+
+        #region 6. SNAPSHOT READ
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool TryReadFinalCapacity(int pawnId, out float finalCapacity)
+        {
+            return isolatedSnapshotTable == null
+                ? MassSnapshotCache.TryReadFinalCapacity(pawnId, out finalCapacity)
+                : isolatedSnapshotTable.TryReadFinalCapacity(pawnId, out finalCapacity);
         }
 
         #endregion

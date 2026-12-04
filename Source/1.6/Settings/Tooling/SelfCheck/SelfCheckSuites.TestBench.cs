@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -284,6 +285,162 @@ namespace OverHaulers
             }
         }
 
+        /// <summary>Checks direct branch actions and live-plan boundaries on isolated pawns.</summary>
+        private static void CheckDirectRestoration(SelfCheckContext ctx)
+        {
+            TestSubjectEntry subject = TestSubjectRegistry.GetDefaultSubject();
+            BodyPartRecord parent = null;
+            BodyPartRecord child = null;
+            List<BodyPartRecord> parts = subject?.BodyDef?.AllParts;
+            if (parts != null)
+            {
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i].def?.defName == "Arm" && parts[i].parts != null && parts[i].parts.Count > 0)
+                    {
+                        parent = parts[i];
+                        child = parent.parts[0];
+                        break;
+                    }
+                }
+            }
+            if (parent == null)
+            {
+                ctx.Skip("OverHaulers_SelfCheck_Skip_NoRestorationFixture".Translate().ToString());
+                return;
+            }
+
+            using (HeadlessPawnShell.EnterSafetyFallbackScope())
+            using (SandboxPawnHarness source = CreateHarness(subject, wounded: false))
+            {
+                Pawn pawn = source.SandboxPawn;
+                Expect.True(SandboxPawnHarness.CanRemoveNaturalBranch(pawn, parent),
+                    "a present arm must be directly removable");
+                BodyPartTagDef consciousness = BodyPartTagDefOf.ConsciousnessSource;
+                Expect.True(consciousness != null, "the native consciousness-source tag must be available");
+                BodyPartRecord consciousnessPart = null;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i].def?.tags == null || !parts[i].def.tags.Contains(consciousness)) continue;
+                    consciousnessPart = parts[i];
+                    break;
+                }
+                Expect.True(consciousnessPart != null, "the human fixture must include a consciousness source");
+                Expect.True(!TestBench.EvaluateImmediateDeathRisk(null).HasValue,
+                    "an unavailable death check must not be reported as safe");
+                Expect.True(!SandboxPawnHarness.CanRemoveNaturalBranch(pawn, new BodyPartRecord()),
+                    "a foreign body part must not be a removal target");
+
+                source.SimulatePartRemoval(parent);
+                Expect.True(!SandboxPawnHarness.CanRemoveNaturalBranch(pawn, parent),
+                    "an already missing part must not be directly removed again");
+                Expect.True(!SandboxPawnHarness.CanRemoveNaturalBranch(pawn, child),
+                    "a missing ancestor must block direct descendant removal");
+                Expect.True(!SandboxPawnHarness.CanRestoreNaturalBranch(pawn, child),
+                    "a missing ancestor must block direct descendant restoration");
+                Expect.True(!SandboxPawnHarness.CanRestoreNaturalBranch(pawn, new BodyPartRecord()),
+                    "a foreign body part must not be a restoration target");
+
+                TestSubjectEntry liveSubject = new TestSubjectEntry(
+                    subject.Label, subject.BodyDef, subject.RaceDef, subject.ModName,
+                    subject.CategoryName, subject.FleshTypeName, pawn);
+                using (SandboxPawnHarness sandbox = CreateHarness(liveSubject, wounded: false))
+                {
+                    Expect.True(sandbox.SandboxPawn.health.hediffSet.PartIsMissing(parent),
+                        "the sandbox must begin with the source branch missing");
+                    sandbox.SimulateDirectNaturalRestoration(parent, "fixture direct restoration");
+                    Expect.True(!sandbox.SandboxPawn.health.hediffSet.PartIsMissing(parent) &&
+                        pawn.health.hediffSet.PartIsMissing(parent),
+                        "direct simulation must restore the sandbox without changing its source");
+                    Expect.True(sandbox.GetEffectivePartEfficiency(parent, 1f) > 0f,
+                        "a restored branch must not reuse the source's missing-part efficiency");
+                    sandbox.SimulateDirectNaturalRestoration(child, "fixture child restoration");
+
+                    MedicalLiveChangePlan plan = MedicalLiveChangePlanCompiler.Build(sandbox);
+                    Expect.Equal(2, plan.ReadyCount, "parent and descendant restorations must be reviewable in order");
+                    MedicalLiveChange first = plan.Changes[0];
+                    MedicalLiveChange second = plan.Changes[1];
+                    Expect.True(first.Intent.Kind == MedicalLiveChangeKind.RestoreNaturalBranchDirectly &&
+                        first.Intent.Part == parent && first.Intent.Recipe == null &&
+                        second.Intent.Part == child,
+                        "direct restorations must remain distinct from recipes and execute parent first");
+                    Expect.True(MedicalLiveChangePlanCompiler.Revalidate(pawn, second.Intent).Status !=
+                        MedicalLiveChangeStatus.Ready, "a missing ancestor must block immediate live revalidation");
+
+                    MethodInfo apply = typeof(MedicalLiveOutcomeExecutor).GetMethod(
+                        "ApplyOne", BindingFlags.Static | BindingFlags.NonPublic);
+                    Expect.True(apply != null, "the vetted live outcome dispatcher must exist");
+                    apply.Invoke(null, new object[] { pawn, first });
+                    Expect.True(!pawn.health.hediffSet.PartIsMissing(parent) &&
+                        MedicalLiveChangePlanCompiler.Revalidate(pawn, second.Intent).Status ==
+                        MedicalLiveChangeStatus.Ready,
+                        "the direct adapter must restore the isolated source and unblock the descendant");
+
+                    sandbox.SimulateDirectPartRemoval(child, "fixture direct removal");
+                    Expect.True(sandbox.SandboxPawn.health.hediffSet.PartIsMissing(child) &&
+                        !pawn.health.hediffSet.PartIsMissing(child) &&
+                        plan.IntentGeneration != sandbox.LiveIntentGeneration,
+                        "direct removal must affect only the sandbox and invalidate the old plan");
+                    MedicalLiveChangePlan removalPlan = MedicalLiveChangePlanCompiler.Build(sandbox);
+                    Expect.Equal(2, removalPlan.ReadyCount, "restoration and subsequent removal must be reviewable");
+                    MedicalLiveChange removal = removalPlan.Changes[1];
+                    Expect.True(removal.Intent.Kind == MedicalLiveChangeKind.RemoveBodyPart &&
+                        removal.Intent.Recipe == null && removal.Intent.Part == child &&
+                        MedicalLiveChangePlanCompiler.Revalidate(pawn, removal.Intent).Status ==
+                        MedicalLiveChangeStatus.Ready,
+                        "direct removal must be distinct from surgery and revalidated");
+                    MedicalLiveChangeIntent coreRemoval = new MedicalLiveChangeIntent(
+                        MedicalLiveChangeKind.RemoveBodyPart, subject.BodyDef.corePart, null, null, null, 0f, "core");
+                    Expect.True(MedicalLiveChangePlanCompiler.Revalidate(pawn, coreRemoval).Status ==
+                        MedicalLiveChangeStatus.Ready, "live revalidation must allow core removal");
+                    apply.Invoke(null, new object[] { pawn, removal });
+                    Expect.True(pawn.health.hediffSet.PartIsMissing(child) &&
+                        !pawn.health.hediffSet.PartIsMissing(parent),
+                        "the direct live adapter must remove only the selected isolated branch");
+                }
+
+                CheckVitalBranchRemoval(subject, consciousnessPart);
+                if (consciousnessPart.parent != null && consciousnessPart.parent != subject.BodyDef.corePart)
+                    CheckVitalBranchRemoval(subject, consciousnessPart.parent);
+                CheckVitalBranchRemoval(subject, subject.BodyDef.corePart);
+            }
+        }
+
+        /// <summary>Checks lethal-branch simulation and its live adapter using isolated pawn shells.</summary>
+        private static void CheckVitalBranchRemoval(TestSubjectEntry subject, BodyPartRecord part)
+        {
+            using (SandboxPawnHarness source = CreateHarness(subject, wounded: false))
+            {
+                Pawn pawn = source.SandboxPawn;
+                TestSubjectEntry liveSubject = new TestSubjectEntry(
+                    subject.Label, subject.BodyDef, subject.RaceDef, subject.ModName,
+                    subject.CategoryName, subject.FleshTypeName, pawn);
+                using (SandboxPawnHarness sandbox = CreateHarness(liveSubject, wounded: false))
+                {
+                    sandbox.SimulateDirectPartRemoval(part, "fixture vital removal");
+                    Expect.True(sandbox.SandboxPawn.health.hediffSet.PartIsMissing(part) &&
+                        !pawn.health.hediffSet.PartIsMissing(part) && !sandbox.SandboxPawn.Dead,
+                        "vital branch removal must remain isolated without killing the sandbox shell");
+                    bool? risk = TestBench.EvaluateImmediateDeathRisk(sandbox.SandboxPawn);
+                    Expect.True(risk.HasValue && risk.Value == sandbox.SandboxPawn.health.ShouldBeDead(),
+                        "the death check must evaluate the current sandbox state");
+                    MedicalLiveChangePlan plan = MedicalLiveChangePlanCompiler.Build(sandbox);
+                    Expect.Equal(1, plan.ReadyCount, "vital branch removal must be reviewable");
+                    MedicalLiveChange removal = plan.Changes[0];
+                    Expect.True(MedicalLiveChangePlanCompiler.Revalidate(pawn, removal.Intent).Status ==
+                        MedicalLiveChangeStatus.Ready, "vital branch removal must pass live revalidation");
+                    MethodInfo apply = typeof(MedicalLiveOutcomeExecutor).GetMethod(
+                        "ApplyOne", BindingFlags.Static | BindingFlags.NonPublic);
+                    Expect.True(apply != null, "the vetted live outcome dispatcher must exist");
+                    apply.Invoke(null, new object[] { pawn, removal });
+                    Expect.True(pawn.health.hediffSet.PartIsMissing(part) && !pawn.Dead,
+                        "the live adapter must apply vital removal to the isolated shell");
+                    Expect.True(MedicalLiveChangePlanCompiler.Revalidate(pawn, removal.Intent).Status !=
+                        MedicalLiveChangeStatus.Ready, "a removed vital branch must fail subsequent revalidation");
+                }
+            }
+        }
+
         /// <summary>Checks independent part conditions and preservation of an existing condition.</summary>
         private static void CheckPartConditions(SelfCheckContext ctx)
         {
@@ -464,7 +621,7 @@ namespace OverHaulers
                     harness.SimulateCondition(bloodLoss, null);
                     SimulatedCondition simulatedBloodLoss = harness.SimulatedConditions[0];
                     harness.SetConditionSeverity(simulatedBloodLoss, bloodLoss.lethalSeverity);
-                    Expect.True(pawn.health.ShouldBeDead() && !pawn.Dead,
+                    Expect.True(TestBench.EvaluateImmediateDeathRisk(pawn) == true && !pawn.Dead,
                         "the immediate death predicate must identify lethal sandbox severity without killing the shell");
                     harness.RemoveSimulatedCondition(simulatedBloodLoss);
                 }

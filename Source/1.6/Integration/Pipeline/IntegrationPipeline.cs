@@ -58,6 +58,29 @@ namespace OverHaulers
     {
         #region 1. CONSTANTS & STATIC BACKING STATE
 
+        internal readonly struct NeutralizedFactor
+        {
+            public readonly PawnCapacityFactor Factor;
+            public readonly int Index;
+            public readonly PawnCapacityFactor Previous;
+            public readonly PawnCapacityFactor Next;
+            public readonly int PreviousOccurrence;
+            public readonly int NextOccurrence;
+
+            public NeutralizedFactor(
+                PawnCapacityFactor factor, int index,
+                PawnCapacityFactor previous, int previousOccurrence,
+                PawnCapacityFactor next, int nextOccurrence)
+            {
+                Factor = factor;
+                Index = index;
+                Previous = previous;
+                Next = next;
+                PreviousOccurrence = previousOccurrence;
+                NextOccurrence = nextOccurrence;
+            }
+        }
+
         /// <summary>The presentation key indicating how the mass capacity stat should be displayed.</summary>
         public const string PresentationKeyAuto = "AUTO";
 
@@ -89,7 +112,7 @@ namespace OverHaulers
         private static StatDef activeMassCapacityStat;
 
         /// <summary>Capacity factors stripped from the adopted stat, kept so they can be restored on detach.</summary>
-        private static List<PawnCapacityFactor> cachedRemovedCapacityFactors;
+        private static List<NeutralizedFactor> cachedRemovedCapacityFactors;
 
         /// <summary>Original <c>showOnPawns</c> flag of the adopted foreign stat, restored on detach.</summary>
         private static bool? cachedForeignStatOriginalShowOnPawns;
@@ -457,7 +480,10 @@ namespace OverHaulers
 
             if (stat == ActiveMassCapacityStat && IsForeignStatAdopted && cachedRemovedCapacityFactors != null)
             {
-                CollectAscertainedFactorsFromList(cachedRemovedCapacityFactors, results);
+                for (int i = 0; i < cachedRemovedCapacityFactors.Count; i++)
+                {
+                    CollectAscertainedFactor(cachedRemovedCapacityFactors[i].Factor, results);
+                }
             }
 
             results.Sort((a, b) =>
@@ -662,8 +688,7 @@ namespace OverHaulers
                     {
                         ActiveMassCapacityStat.capacityFactors = new List<PawnCapacityFactor>();
                     }
-                    ActiveMassCapacityStat.capacityFactors.AddRange(cachedRemovedCapacityFactors);
-                    cachedRemovedCapacityFactors.Clear();
+                    RestoreNeutralizedFactors(ActiveMassCapacityStat.capacityFactors, cachedRemovedCapacityFactors);
                 }
             }
 
@@ -1016,25 +1041,26 @@ namespace OverHaulers
 
             for (int i = 0; i < source.Count; i++)
             {
-                PawnCapacityFactor factor = source[i];
-                if (factor?.capacity == null || string.IsNullOrEmpty(factor.capacity.defName)) continue;
-                if (Math.Abs(factor.weight) <= 0.0001f) continue;
-
-                bool duplicate = false;
-                for (int r = 0; r < results.Count; r++)
-                {
-                    if (results[r].Capacity == factor.capacity ||
-                        string.Equals(results[r].DefName, factor.capacity.defName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (duplicate) continue;
-
-                bool overlaps = SimulatedBiologicalCapacities.Contains(factor.capacity.defName);
-                results.Add(new AscertainedCapacityFactor(factor.capacity, factor.weight, overlaps));
+                CollectAscertainedFactor(source[i], results);
             }
+        }
+
+        private static void CollectAscertainedFactor(PawnCapacityFactor factor, List<AscertainedCapacityFactor> results)
+        {
+            if (factor?.capacity == null || string.IsNullOrEmpty(factor.capacity.defName)) return;
+            if (Math.Abs(factor.weight) <= 0.0001f) return;
+
+            for (int r = 0; r < results.Count; r++)
+            {
+                if (results[r].Capacity == factor.capacity ||
+                    string.Equals(results[r].DefName, factor.capacity.defName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+
+            bool overlaps = SimulatedBiologicalCapacities.Contains(factor.capacity.defName);
+            results.Add(new AscertainedCapacityFactor(factor.capacity, factor.weight, overlaps));
         }
 
         private static bool HasMatchingActiveFactor(StatDef foreignStat, List<string> targetDefNames)
@@ -1115,7 +1141,7 @@ namespace OverHaulers
 
             if (cachedRemovedCapacityFactors == null)
             {
-                cachedRemovedCapacityFactors = new List<PawnCapacityFactor>();
+                cachedRemovedCapacityFactors = new List<NeutralizedFactor>();
             }
 
             for (int i = foreignStat.capacityFactors.Count - 1; i >= 0; i--)
@@ -1130,11 +1156,66 @@ namespace OverHaulers
 
                 if (shouldNeutralize)
                 {
-                    cachedRemovedCapacityFactors.Add(factor);
-                    foreignStat.capacityFactors.RemoveAt(i);
+                    RemoveNeutralizedFactor(foreignStat.capacityFactors, i, cachedRemovedCapacityFactors);
                     IntegrationLogEvents.CapacityFactorNeutralized(capName, foreignStat.defName);
                 }
             }
+        }
+
+        internal static void RemoveNeutralizedFactor(
+            List<PawnCapacityFactor> factors,
+            int index,
+            List<NeutralizedFactor> removed)
+        {
+            PawnCapacityFactor previous = index > 0 ? factors[index - 1] : null;
+            PawnCapacityFactor next = index + 1 < factors.Count ? factors[index + 1] : null;
+            // Anchor occurrences refer to the list after this factor is removed.
+            int previousOccurrence = CountFactorReferencesBefore(factors, previous, index - 1, index);
+            int nextOccurrence = CountFactorReferencesBefore(factors, next, index + 1, index);
+            removed.Add(new NeutralizedFactor(factors[index], index, previous, previousOccurrence, next, nextOccurrence));
+            factors.RemoveAt(index);
+        }
+
+        internal static void RestoreNeutralizedFactors(
+            List<PawnCapacityFactor> factors,
+            List<NeutralizedFactor> removed)
+        {
+            // Prefer the next surviving anchor, then the previous one; fall back to the recorded index.
+            for (int i = removed.Count - 1; i >= 0; i--)
+            {
+                NeutralizedFactor placement = removed[i];
+                int index = FindFactorReference(factors, placement.Next, placement.NextOccurrence);
+                if (index < 0)
+                {
+                    int previousIndex = FindFactorReference(factors, placement.Previous, placement.PreviousOccurrence);
+                    index = previousIndex >= 0 ? previousIndex + 1 : Math.Min(placement.Index, factors.Count);
+                }
+                factors.Insert(index, placement.Factor);
+            }
+
+            removed.Clear();
+        }
+
+        private static int CountFactorReferencesBefore(
+            List<PawnCapacityFactor> factors, PawnCapacityFactor factor, int limit, int excludedIndex)
+        {
+            if (factor == null) return 0;
+            int count = 0;
+            for (int i = 0; i < limit; i++)
+            {
+                if (i != excludedIndex && ReferenceEquals(factors[i], factor)) count++;
+            }
+            return count;
+        }
+
+        private static int FindFactorReference(List<PawnCapacityFactor> factors, PawnCapacityFactor factor, int occurrence)
+        {
+            if (factor == null) return -1;
+            for (int i = 0; i < factors.Count; i++)
+            {
+                if (ReferenceEquals(factors[i], factor) && occurrence-- == 0) return i;
+            }
+            return -1;
         }
 
         #endregion

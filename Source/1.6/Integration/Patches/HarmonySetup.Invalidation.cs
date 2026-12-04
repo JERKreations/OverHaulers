@@ -100,18 +100,16 @@ namespace OverHaulers
         /// </summary>
         private static void ProcessInvalidationGate(Pawn pawn)
         {
-            if (pawn == null || pawn.thingIDNumber <= 0) return;
-
             // BREAKPOINT ANCHOR: Headless Pawn Fast Bypass
-            // Immediately ignore mock operations and calibrations performed on headless pawns
-            if (pawn.thingIDNumber == HeadlessPawnShell.HeadlessPawnThingId)
-            {
-                return;
-            }
+            if (pawn == null || pawn.thingIDNumber <= 0) return;
 
             // Fast Pre-Filter: Ignore non-caravan wildlife and creatures OverHaulers does not track
             if (!PawnDataRegistry.CanCarryCaravanMass(pawn))
             {
+                if (UnityData.IsInMainThread)
+                {
+                    PawnDataRegistry.EvictIneligiblePawnIfCached(pawn.thingIDNumber);
+                }
                 return;
             }
 

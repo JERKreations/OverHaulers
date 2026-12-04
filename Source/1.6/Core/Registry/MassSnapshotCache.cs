@@ -4,8 +4,8 @@ namespace OverHaulers
 {
     /// <summary>
     /// [CACHE-02] CONCURRENT MASS SNAPSHOT REGISTRY (LIVE INSTANCE FACADE)
-    /// Static entry point over the single live <see cref="SnapshotTable"/> mapping active pawn IDs to Caravan Mass Capacity
-    /// physical offsets. After initialization, provides atomic, linearizable, zero-allocation reads for background pathfinding threads.
+    /// Static entry point over the live <see cref="SnapshotTable"/> mapping pawn IDs to mass capacity snapshots.
+    /// After initialization, provides validated, zero-allocation reads for background threads, with a neutral fallback on timeout.
     /// Resides under Source/Core/Registry/.
     /// </summary>
     public static class MassSnapshotCache
@@ -91,11 +91,33 @@ namespace OverHaulers
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryReadOffset(int pawnId, out float offset) => liveTable.TryReadOffset(pawnId, out offset);
 
-        /// <summary>Writes or updates a pawn's physical offset (kg). Main thread only.</summary>
+        /// <summary>Reads the cached offset and baseline guard together under SeqLock validation.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryReadState(int pawnId, out float offset, out bool baselineBlocked) =>
+            liveTable.TryReadState(pawnId, out offset, out baselineBlocked);
+
+        /// <summary>Reads a published final capacity; false if absent or the read times out.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryReadFinalCapacity(int pawnId, out float finalCapacity)
+        {
+            return liveTable.TryReadFinalCapacity(pawnId, out finalCapacity);
+        }
+
+        /// <summary>Writes or updates a pawn's physical offset. Main thread only.</summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>
         /// <param name="offset">The solved caravan mass capacity offset in kg.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void WriteState(int pawnId, float offset) => liveTable.WriteState(pawnId, offset);
+
+        /// <summary>Writes an offset and its baseline guard as one snapshot. Main thread only.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void WriteStateWithBaselineGuard(int pawnId, float offset, bool baselineBlocked) =>
+            liveTable.WriteStateWithBaselineGuard(pawnId, offset, baselineBlocked);
+
+        /// <summary>Writes all solved capacity fields atomically. Main thread only.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void WriteCompleteState(int pawnId, float offset, bool baselineBlocked, float finalCapacity) =>
+            liveTable.WriteCompleteState(pawnId, offset, baselineBlocked, finalCapacity);
 
         /// <summary>Evicts a pawn's snapshot with backward-shift deletion. Main thread only.</summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>

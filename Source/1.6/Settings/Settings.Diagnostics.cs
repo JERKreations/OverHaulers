@@ -27,7 +27,16 @@ namespace OverHaulers
         public bool logPawnEvictions = CoreDefaults.LogPawnEvictions;
 
         public int pawnEvictionTimeframeHours = CoreDefaults.PawnEvictionTimeframeHours;
-        public int PawnEvictionTimeframeTicks => pawnEvictionTimeframeHours * GenDate.TicksPerHour;
+
+        /// <summary>Converts hours to ticks without losing direction before runtime bounds are applied.</summary>
+        public int PawnEvictionTimeframeTicks
+        {
+            get
+            {
+                long ticks = (long)pawnEvictionTimeframeHours * GenDate.TicksPerHour;
+                return ticks > int.MaxValue ? int.MaxValue : ticks < int.MinValue ? int.MinValue : (int)ticks;
+            }
+        }
 
         #endregion
 

@@ -11,13 +11,13 @@ namespace OverHaulers
     /// Statically hooks <see cref="Pawn.Kill"/>, <see cref="Pawn_HealthTracker.CheckForStateChange"/>,
     /// <see cref="Pawn.HealthScale"/>, <see cref="StatWorker.GetValueUnfinalized"/>,
     /// <see cref="PawnCapacityUtility.CalculatePartEfficiency"/>, and <see cref="Find"/> manager getters once at startup.
-    /// Provides zero-cost, branchless protection against two-way mod interference:
+    /// Provides scoped protection against two-way mod interference:
     /// <list type="bullet">
-    ///   <item><description><b>Outward Protection:</b> Completely suppresses state changes and death handlers on <see cref="HeadlessPawnShell"/> instances via <see cref="Priority.First"/> prefixes, preventing foreign mods from observing unspawned pawns.</description></item>
+    ///   <item><description><b>Outward Protection:</b> Skips original state changes and death handlers on <see cref="HeadlessPawnShell"/> instances via <see cref="Priority.First"/> prefixes.</description></item>
     ///   <item><description><b>Inward Protection:</b> Catches third-party mod exceptions thrown during dummy pawn evaluation via <see cref="Priority.Last"/> Harmony Finalizers, neutralizing foreign errors.</description></item>
     ///   <item><description><b>Main-Menu Fallbacks:</b> Provides scoped fallback managers when <see cref="Current.Game"/> is null and <see cref="HeadlessPawnShell.IsSafetyFallbackScopeActive"/> is active, preventing NREs during Main Menu calibration and Test Bench evaluation without altering <see cref="Find"/> invariants for external callers.</description></item>
     /// </list>
-    /// Resides under Source/Integration/Patches/.
+    /// Resides under Source/1.6/Integration/Patches/.
     /// </summary>
     public static partial class HarmonySetup
     {
@@ -34,7 +34,7 @@ namespace OverHaulers
 
         /// <summary>
         /// [INT-SAFE-02] Installs all permanent safety shields and main-menu fallback hooks.
-        /// Invoked exactly once during <see cref="InitializeCompatibilityLayer"/>.
+        /// Invoked during <see cref="EnsureInitialized"/>.
         /// </summary>
         /// <param name="harmony">The canonical Harmony instance for OverHaulers.</param>
         public static void InstallPermanentSafetyShields(Harmony harmony)
@@ -178,7 +178,7 @@ namespace OverHaulers
 
         /// <summary>
         /// [OUTWARD SHIELD] Completely suppresses health state checks on headless pawn shells.
-        /// Priority.First guarantees this executes before foreign mod prefixes can crash on unspawned pawns.
+        /// Priority.First requests early execution; other Harmony prefixes may still run.
         /// </summary>
         /// <param name="___pawn">The pawn instance being evaluated.</param>
         /// <returns>False if the pawn is a headless shell, preventing the original method from executing; true otherwise.</returns>
@@ -194,7 +194,7 @@ namespace OverHaulers
 
         /// <summary>
         /// [OUTWARD SHIELD] Completely suppresses death execution and corpse instantiation on headless pawn shells.
-        /// Priority.First guarantees external death listeners never observe the dummy entity.
+        /// Priority.First requests early execution; other Harmony prefixes may still run.
         /// </summary>
         /// <param name="__instance">The pawn instance being killed.</param>
         /// <returns>False if the pawn is a headless shell, preventing the original method from executing; true otherwise.</returns>

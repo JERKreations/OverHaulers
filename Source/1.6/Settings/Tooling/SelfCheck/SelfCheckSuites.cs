@@ -18,6 +18,7 @@ namespace OverHaulers
         private const string GroupSolver = "OverHaulers_SelfCheck_Group_Solver";
         private const string GroupConfiguration = "OverHaulers_SelfCheck_Group_Configuration";
         private const string GroupTestBench = "OverHaulers_SelfCheck_Group_TestBench";
+        private const string GroupIntegration = "OverHaulers_SelfCheck_Group_Integration";
 
         #endregion
 
@@ -34,6 +35,7 @@ namespace OverHaulers
             list.Add(new SelfCheckDef(GroupConfiguration, "OverHaulers_SelfCheck_Check_DisplayPrecision", CheckDisplayPrecision));
             list.Add(new SelfCheckDef(GroupTestBench, "OverHaulers_SelfCheck_Check_PartVisibility", CheckPartVisibility));
             list.Add(new SelfCheckDef(GroupTestBench, "OverHaulers_SelfCheck_Check_BulkReplacementAncestry", CheckBulkReplacementAncestry));
+            list.Add(new SelfCheckDef(GroupTestBench, "OverHaulers_SelfCheck_Check_DirectRestoration", CheckDirectRestoration));
             list.Add(new SelfCheckDef(GroupTestBench, "OverHaulers_SelfCheck_Check_PartConditions", CheckPartConditions));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_SnapshotBasics", CheckSnapshotTableBasics));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_ClusterEviction", CheckClusterEviction));
@@ -42,8 +44,13 @@ namespace OverHaulers
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_DynamicScaling", CheckDynamicScaling));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_StridedSnapshotKeys", CheckStridedKeyDistribution));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_ConcurrentReaders", CheckConcurrentReaders));
+            list.Add(new SelfCheckDef(GroupIntegration, "OverHaulers_SelfCheck_Check_NativeStatBackground", CheckNativeStatBackground));
+            list.Add(new SelfCheckDef(GroupIntegration, "OverHaulers_SelfCheck_Check_ProjectionFailureSafety", CheckProjectionFailureSafety));
+            list.Add(new SelfCheckDef(GroupCollections, "OverHaulers_SelfCheck_Check_DeferredInvalidationReset", CheckDeferredInvalidationReset));
+            list.Add(new SelfCheckDef(GroupCollections, "OverHaulers_SelfCheck_Check_NeutralizedFactorRestoration", CheckNeutralizedFactorRestoration));
             list.Add(new SelfCheckDef(GroupCollections, "OverHaulers_SelfCheck_Check_UniqueList", CheckUniqueList));
             list.Add(new SelfCheckDef(GroupTopology, "OverHaulers_SelfCheck_Check_TopologyIntegrity", CheckTopologyIntegrity));
+            list.Add(new SelfCheckDef(GroupSolver, "OverHaulers_SelfCheck_Check_WorkspaceLeaseSafety", CheckWorkspaceLeaseSafety));
             list.Add(new SelfCheckDef(GroupSolver, "OverHaulers_SelfCheck_Check_SolverDeterminism", CheckSolverDeterminism));
             list.Add(new SelfCheckDef(GroupSolver, "OverHaulers_SelfCheck_Check_WoundsNeverIncrease", CheckWoundsNeverIncrease));
             list.Add(new SelfCheckDef(GroupSolver, "OverHaulers_SelfCheck_Check_DualLimbConservation", CheckDualLimbBudgetConservation));

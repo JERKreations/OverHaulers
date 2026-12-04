@@ -108,8 +108,7 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Verifies the Core sanitiser: default snapshots pass untouched, infinities clamp to the bound they exceed, NaN falls back to the default,
-        /// and out-of-range snapshots are repaired and reported as modified.
+        /// Verifies Core sanitisation, migration ordering, and persistent protection of newer settings schemas.
         /// </summary>
         /// <param name="ctx">Receives skip reasons and informative notes for this check.</param>
         private static void CheckConfigSanitisation(SelfCheckContext ctx)
@@ -204,11 +203,41 @@ namespace OverHaulers
             Expect.True(fixedRuntime.PawnEvictionTimeframeTicks == CoreDefaults.PawnEvictionTimeframeHoursMax * GenDate.TicksPerHour, "Oversized eviction timeframe did not clamp to max");
             Expect.True(fixedRuntime.ReportMetricsIntervalHours == CoreDefaults.ReportMetricsIntervalHoursMin, "Negative report interval did not clamp to min");
 
+            Settings evictionSettings = new Settings();
+            evictionSettings.pawnEvictionTimeframeHours = int.MaxValue;
+            RuntimeConfiguration highEviction = evictionSettings.ToRuntimeConfiguration().Sanitized(out changed);
+            Expect.True(highEviction.PawnEvictionTimeframeTicks == CoreDefaults.PawnEvictionTimeframeHoursMax * GenDate.TicksPerHour,
+                "Overflowing positive eviction hours did not clamp to the maximum");
+            evictionSettings.pawnEvictionTimeframeHours = int.MinValue / GenDate.TicksPerHour - 1;
+            RuntimeConfiguration lowEviction = evictionSettings.ToRuntimeConfiguration().Sanitized(out changed);
+            Expect.True(lowEviction.PawnEvictionTimeframeTicks == CoreDefaults.PawnEvictionTimeframeHoursMin * GenDate.TicksPerHour,
+                "Overflowing negative eviction hours did not clamp to the minimum");
+            evictionSettings.pawnEvictionTimeframeHours = CoreDefaults.PawnEvictionTimeframeHours;
+            RuntimeConfiguration defaultEviction = evictionSettings.ToRuntimeConfiguration().Sanitized(out changed);
+            Expect.True(defaultEviction.PawnEvictionTimeframeTicks == CoreDefaults.PawnEvictionTimeframeHours * GenDate.TicksPerHour,
+                "Valid eviction hours changed during conversion");
+
             Expect.True(new SettingsSchemaVersion(0, 0) < new SettingsSchemaVersion(1, 0) &&
                 new SettingsSchemaVersion(1, 2) < new SettingsSchemaVersion(1, 10),
                 "SettingsSchemaVersion minor comparison must be numeric rather than lexical");
             Expect.True(Settings.AreMigrationStepsOrdered(out string migrationError),
                 migrationError ?? "Settings migration steps are out of order");
+
+            SettingsSchemaVersion currentSchema = Settings.CurrentSchemaVersion;
+            Settings newerSettings = new Settings
+            {
+                settingsVersion = currentSchema.Major,
+                settingsSubVersion = currentSchema.Minor + 1
+            };
+            newerSettings.EvaluateSchemaState();
+            newerSettings.settingsSubVersion = currentSchema.Minor;
+            Expect.True(newerSettings.IsSettingsWriteProtected,
+                "Newer-schema protection must survive changes to the serialized version fields");
+
+            Settings currentSettings = new Settings();
+            currentSettings.EvaluateSchemaState();
+            Expect.True(!currentSettings.IsSettingsWriteProtected,
+                "Current-schema settings must remain writable");
         }
 
         #endregion

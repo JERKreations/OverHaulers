@@ -6,18 +6,18 @@ namespace OverHaulers
 {
     /// <summary>
     /// [CACHE-03] CONCURRENT MASS SNAPSHOT TABLE
-    /// Instance implementation of the atomic registry mapping pawn IDs to Caravan Mass Capacity (kg) physical offsets.
+    /// Instance implementation of the atomic registry mapping pawn IDs to mass capacity offsets, baseline guards and optional final capacities.
     /// Operates as a dynamic power-of-two open-addressing table, initialized at <see cref="DefaultCapacity"/> slots and able to contract to its
     /// configured minimum or grow as needed while storing aligned 32-bit float offsets. Implements Backward-Shift Deletion (Algorithm R) synchronized via a lock-free
     /// Sequence Counter (SeqLock) and Read-Copy-Update (RCU) atomic compound buffer snapshotting.
-    /// Guarantees atomic, linearizable, zero-allocation reads for background pathfinding threads.
+    /// Validated reads return a coherent snapshot without allocation; contention timeouts return a neutral miss.
     /// Resides under Source/Core/Registry/.
     /// </summary>
     /// <remarks>
-    /// ARCHITECTURAL DESIGN RATIONALE (ZERO-LOCK ATOMIC CONCURRENCY &amp; DYNAMIC L1 SCALING):
-    /// 1. Dynamic L1-Resident Sizing: Starts at <see cref="DefaultCapacity"/> slots, residing within the CPU's L1 Data Cache.
-    ///    Scales between the configured minimum and <see cref="MaxCapacity"/> based on load factor watermarks.
-    /// 2. Cache-Aligned Linear Probing (16 Steps): Max linear probe depth is bounded to 16 steps, aligning with a 64-byte L1 cache line fetch.
+    /// ARCHITECTURAL DESIGN RATIONALE (ZERO-LOCK ATOMIC CONCURRENCY &amp; DYNAMIC SIZING):
+    /// 1. Dynamic Sizing: Starts at <see cref="DefaultCapacity"/> slots and scales between the configured minimum
+    ///    and <see cref="MaxCapacity"/> based on load factor watermarks.
+    /// 2. Linear Probing: The probe window is bounded to 16 consecutive slots in the parallel arrays.
     /// 3. RCU Compound Buffer Capture: Parallel arrays and their bitwise mask are encapsulated within an immutable TableBuffer instance.
     ///    Readers snapshot this compound reference via an atomic Volatile.Read, mathematically preventing length mismatches,
     ///    uninitialized element reads, and IndexOutOfRangeException during concurrent resizes on weak-memory architectures (ARM64).
@@ -37,20 +37,23 @@ namespace OverHaulers
     {
         #region 1. CONSTANTS & NESTED DATA MODELS
 
-        /// <summary>Default initial slot count of the live table, accommodating active simultaneous map populations (512 slots / 4 KB, 100% L1 Data Cache resident).</summary>
+        /// <summary>Default initial slot count of the live table, accommodating active simultaneous map populations.</summary>
         public const int DefaultCapacity = 512;
 
         /// <summary>Minimum power-of-two slot count permitted for dynamic tables.</summary>
         public const int MinCapacity = 64;
 
-        /// <summary>Maximum power-of-two slot count permitted for dynamic tables (64 KB, L2 resident).</summary>
+        /// <summary>Maximum power-of-two slot count permitted for dynamic tables.</summary>
         public const int MaxCapacity = 8192;
 
-        /// <summary>Maximum linear probe depth before replacing the root hash bucket (16 slots aligns with a 64-byte L1 cache line).</summary>
+        /// <summary>Maximum linear probe depth before replacing the root hash bucket.</summary>
         public const int MaxProbeSteps = 16;
 
         /// <summary>Maximum reader retry attempts when encountering a concurrent writer mutation.</summary>
         private const int MaxReaderRetries = 8;
+
+        private const int BaselineBlockedFlag = 1;
+        private const int FinalCapacityFlag = 2;
 
         /// <summary>Knuth's 32-bit golden ratio multiplicative hash constant.</summary>
         private const uint HashMultiplier = 2654435761u;
@@ -62,7 +65,7 @@ namespace OverHaulers
         internal const float LowWatermarkRatio = 0.25f;
 
         /// <summary>
-        /// [CACHE-03] Immutable compound array buffer holding parallel pawn ID and offset arrays.
+        /// [CACHE-03] Immutable compound array buffer holding parallel pawn ID and capacity snapshot arrays.
         /// Enables atomic single-pointer publication (RCU) across dynamic table resizes, guaranteeing
         /// identical array lengths and eliminating torn-reference race conditions.
         /// </summary>
@@ -72,6 +75,8 @@ namespace OverHaulers
             public readonly uint Mask;
             public readonly int[] PawnIds;
             public readonly float[] Offsets;
+            public readonly int[] StateFlags;
+            public readonly float[] FinalCapacities;
 
             public TableBuffer(int capacity)
             {
@@ -79,6 +84,8 @@ namespace OverHaulers
                 this.Mask = (uint)(capacity - 1);
                 this.PawnIds = new int[capacity];
                 this.Offsets = new float[capacity];
+                this.StateFlags = new int[capacity];
+                this.FinalCapacities = new float[capacity];
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -86,6 +93,8 @@ namespace OverHaulers
             {
                 Array.Clear(this.PawnIds, 0, this.Capacity);
                 Array.Clear(this.Offsets, 0, this.Capacity);
+                Array.Clear(this.StateFlags, 0, this.Capacity);
+                Array.Clear(this.FinalCapacities, 0, this.Capacity);
             }
         }
 
@@ -116,7 +125,7 @@ namespace OverHaulers
         private readonly int minConfiguredCapacity;
         private readonly bool forwardTelemetry;
 
-        // Atomic compound array buffer resident in L1/L2 CPU cache (reassigned atomically via Volatile.Write during resize)
+        // Compound array buffer reassigned atomically via Volatile.Write during resize
         private TableBuffer activeBuffer;
 
         // Sequence counter for optimistic concurrency: Even = stable; Odd = writer mutation in flight.
@@ -262,7 +271,17 @@ namespace OverHaulers
         /// </summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>
         /// <param name="offset">The solved caravan mass capacity offset in kg.</param>
-        public void WriteState(int pawnId, float offset)
+        public void WriteState(int pawnId, float offset) => WriteStateWithBaselineGuard(pawnId, offset, false);
+
+        /// <summary>Writes an offset and its baseline guard as one snapshot.</summary>
+        public void WriteStateWithBaselineGuard(int pawnId, float offset, bool baselineBlocked) =>
+            WriteSnapshot(pawnId, offset, baselineBlocked, 0f, false);
+
+        /// <summary>Writes an offset, baseline guard and final capacity as one snapshot.</summary>
+        public void WriteCompleteState(int pawnId, float offset, bool baselineBlocked, float finalCapacity) =>
+            WriteSnapshot(pawnId, offset, baselineBlocked, finalCapacity, true);
+
+        private void WriteSnapshot(int pawnId, float offset, bool baselineBlocked, float finalCapacity, bool hasFinalCapacity)
         {
             if (pawnId <= 0) return;
 
@@ -284,6 +303,8 @@ namespace OverHaulers
 
                 int[] ids = buffer.PawnIds;
                 float[] offsets = buffer.Offsets;
+                int[] stateFlags = buffer.StateFlags;
+                float[] finalCapacities = buffer.FinalCapacities;
                 uint mask = buffer.Mask;
 
                 uint baseSlot = ComputeBucketIndex(pawnId, mask);
@@ -337,6 +358,8 @@ namespace OverHaulers
                 }
 
                 offsets[targetSlot] = offset;
+                stateFlags[targetSlot] = (baselineBlocked ? BaselineBlockedFlag : 0) | (hasFinalCapacity ? FinalCapacityFlag : 0);
+                finalCapacities[targetSlot] = finalCapacity;
                 Volatile.Write(ref ids[targetSlot], pawnId);
 
                 CheckHighWaterDiagnostics(ref logEvent);
@@ -445,15 +468,42 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// [CACHE-03] Single canonical lock-free read path: probes the table under an optimistic SeqLock window and returns
-        /// the physical capacity offset (kg) of a pawn. Employs RCU compound buffer snapshotting to eliminate bounds faults.
+        /// [CACHE-03] Reads the physical capacity offset and baseline guard under an optimistic SeqLock window.
         /// </summary>
         /// <param name="pawnId">The target pawn's unique ID; must be positive.</param>
         /// <param name="offset">The physical capacity offset in kg when found; 0 otherwise.</param>
+        /// <param name="baselineBlocked">Whether the last evaluated baseline was nonpositive.</param>
         /// <returns>True if the pawn was found in a validated, untorn read; false on a miss or a contention timeout.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool TryReadOffset(int pawnId, out float offset)
+        public bool TryReadState(int pawnId, out float offset, out bool baselineBlocked)
         {
+            return TryReadSnapshot(pawnId, out offset, out baselineBlocked, out _, out _);
+        }
+
+        /// <summary>Reads all snapshot fields together, including whether a final capacity was published.</summary>
+        public bool TryReadCompleteState(int pawnId, out float offset, out bool baselineBlocked, out float finalCapacity, out bool hasFinalCapacity)
+        {
+            return TryReadSnapshot(pawnId, out offset, out baselineBlocked, out finalCapacity, out hasFinalCapacity);
+        }
+
+        /// <summary>Reads a published final capacity; false if absent or the read times out.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool TryReadFinalCapacity(int pawnId, out float finalCapacity)
+        {
+            return TryReadCompleteState(pawnId, out _, out _, out finalCapacity, out bool hasFinalCapacity) && hasFinalCapacity;
+        }
+
+        private bool TryReadSnapshot(int pawnId, out float offset, out bool baselineBlocked, out float finalCapacity, out bool hasFinalCapacity)
+        {
+            if (pawnId <= 0)
+            {
+                offset = 0f;
+                baselineBlocked = false;
+                finalCapacity = 0f;
+                hasFinalCapacity = false;
+                return false;
+            }
+
             for (int retry = 0; retry < MaxReaderRetries; retry++)
             {
                 // BREAKPOINT ANCHOR: Reader Contention Retry Tracking
@@ -474,10 +524,15 @@ namespace OverHaulers
                 TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
                 int[] ids = buffer.PawnIds;
                 float[] offsets = buffer.Offsets;
+                int[] stateFlags = buffer.StateFlags;
+                float[] finalCapacities = buffer.FinalCapacities;
                 uint localMask = buffer.Mask;
 
                 uint baseSlot = ComputeBucketIndex(pawnId, localMask);
                 float candidateOffset = 0f;
+                bool candidateBaselineBlocked = false;
+                float candidateFinalCapacity = 0f;
+                bool candidateHasFinalCapacity = false;
                 bool found = false;
 
                 // BREAKPOINT ANCHOR: Bounded Linear Probe Search (Max 16 Steps)
@@ -489,6 +544,10 @@ namespace OverHaulers
                     if (candidateId == pawnId)
                     {
                         candidateOffset = Volatile.Read(ref offsets[slot]);
+                        int flags = Volatile.Read(ref stateFlags[slot]);
+                        candidateBaselineBlocked = (flags & BaselineBlockedFlag) != 0;
+                        candidateFinalCapacity = Volatile.Read(ref finalCapacities[slot]);
+                        candidateHasFinalCapacity = (flags & FinalCapacityFlag) != 0;
                         found = true;
                         break;
                     }
@@ -506,11 +565,17 @@ namespace OverHaulers
                     {
                         if (forwardTelemetry) PerformanceTelemetry.IncrementBackgroundHit();
                         offset = candidateOffset;
+                        baselineBlocked = candidateBaselineBlocked;
+                        finalCapacity = candidateFinalCapacity;
+                        hasFinalCapacity = candidateHasFinalCapacity;
                         return true;
                     }
 
                     if (forwardTelemetry) PerformanceTelemetry.IncrementBackgroundMiss();
                     offset = 0f;
+                    baselineBlocked = false;
+                    finalCapacity = 0f;
+                    hasFinalCapacity = false;
                     return false;
                 }
             }
@@ -524,6 +589,9 @@ namespace OverHaulers
             }
 
             offset = 0f;
+            baselineBlocked = false;
+            finalCapacity = 0f;
+            hasFinalCapacity = false;
             return false;
         }
 
@@ -531,9 +599,16 @@ namespace OverHaulers
 
         #region 6. SECONDARY ENTRY POINTS & DIAGNOSTIC SLOTS
 
+        /// <summary>Attempts to read the cached offset, ignoring baseline status.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool TryReadOffset(int pawnId, out float offset)
+        {
+            return TryReadState(pawnId, out offset, out _);
+        }
+
         /// <summary>
         /// [CACHE-03] Safely retrieves the cached Caravan Mass Capacity offset (kg) from any thread.
-        /// Fully lock-free, zero-allocation, and linearizable via optimistic SeqLock reads.
+        /// Lock-free and zero-allocation, with a neutral fallback on miss or contention timeout.
         /// Thin pass-through to <see cref="TryReadOffset"/>.
         /// </summary>
         /// <param name="pawnId">The target pawn's unique ID.</param>
@@ -567,6 +642,8 @@ namespace OverHaulers
             TableBuffer buffer = Volatile.Read(ref this.activeBuffer);
             int[] ids = buffer.PawnIds;
             float[] offsets = buffer.Offsets;
+            int[] stateFlags = buffer.StateFlags;
+            float[] finalCapacities = buffer.FinalCapacities;
             uint mask = buffer.Mask;
 
             uint baseSlot = ComputeBucketIndex(pawnId, mask);
@@ -613,6 +690,8 @@ namespace OverHaulers
                 if (distToEmpty < distToCurrent)
                 {
                     offsets[emptySlot] = offsets[scanSlot];
+                    stateFlags[emptySlot] = stateFlags[scanSlot];
+                    finalCapacities[emptySlot] = finalCapacities[scanSlot];
                     ids[emptySlot] = candidateId;
 
                     emptySlot = scanSlot;
@@ -624,6 +703,8 @@ namespace OverHaulers
             // Step 3: Zero out the terminal vacant slot and decrement active occupancy
             ids[emptySlot] = 0;
             offsets[emptySlot] = 0f;
+            stateFlags[emptySlot] = 0;
+            finalCapacities[emptySlot] = 0f;
 
             if (occupiedSlots > 0)
             {
@@ -677,6 +758,8 @@ namespace OverHaulers
 
             int[] oldPawnIds = oldBuffer.PawnIds;
             float[] oldOffsets = oldBuffer.Offsets;
+            int[] oldStateFlags = oldBuffer.StateFlags;
+            float[] oldFinalCapacities = oldBuffer.FinalCapacities;
 
             int candidateCapacity = newCapacity;
             while (true)
@@ -684,6 +767,8 @@ namespace OverHaulers
                 TableBuffer newBuffer = new TableBuffer(candidateCapacity);
                 int[] newPawnIds = newBuffer.PawnIds;
                 float[] newOffsets = newBuffer.Offsets;
+                int[] newStateFlags = newBuffer.StateFlags;
+                float[] newFinalCapacities = newBuffer.FinalCapacities;
                 uint newMask = newBuffer.Mask;
                 bool fits = true;
 
@@ -701,6 +786,8 @@ namespace OverHaulers
                         {
                             newPawnIds[slot] = id;
                             newOffsets[slot] = oldOffsets[i];
+                            newStateFlags[slot] = oldStateFlags[i];
+                            newFinalCapacities[slot] = oldFinalCapacities[i];
                             inserted = true;
                             break;
                         }

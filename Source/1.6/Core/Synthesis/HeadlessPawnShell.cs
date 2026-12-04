@@ -248,7 +248,6 @@ namespace OverHaulers
                     SafeSetField(headlessPawn.ageTracker, "ageBiologicalTicksInt", targetBioTicks);
                     SafeSetField(headlessPawn.ageTracker, "birthAbsTicksInt", -targetChronoTicks);
                     SafeSetField(headlessPawn.ageTracker, "cachedLifeStageIndex", targetStageIdx);
-                    SafeSetField(headlessPawn.ageTracker, "curLifeStageIndex", targetStageIdx);
 
                     // 6. Story & Biotech Gene Tracking
                     if (raceDef.race != null && raceDef.race.Humanlike && headlessPawn.story == null)

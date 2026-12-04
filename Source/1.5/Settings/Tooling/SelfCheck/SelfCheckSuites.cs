@@ -42,6 +42,7 @@ namespace OverHaulers
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_DynamicScaling", CheckDynamicScaling));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_StridedSnapshotKeys", CheckStridedKeyDistribution));
             list.Add(new SelfCheckDef(GroupTable, "OverHaulers_SelfCheck_Check_ConcurrentReaders", CheckConcurrentReaders));
+            list.Add(new SelfCheckDef(GroupCollections, "OverHaulers_SelfCheck_Check_DeferredInvalidationReset", CheckDeferredInvalidationReset));
             list.Add(new SelfCheckDef(GroupCollections, "OverHaulers_SelfCheck_Check_UniqueList", CheckUniqueList));
             list.Add(new SelfCheckDef(GroupTopology, "OverHaulers_SelfCheck_Check_TopologyIntegrity", CheckTopologyIntegrity));
             list.Add(new SelfCheckDef(GroupSolver, "OverHaulers_SelfCheck_Check_SolverDeterminism", CheckSolverDeterminism));

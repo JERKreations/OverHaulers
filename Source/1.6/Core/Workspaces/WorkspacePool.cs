@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace OverHaulers
 {
@@ -24,16 +25,19 @@ namespace OverHaulers
 
         /// <summary>
         /// Lightweight IDisposable lease wrapper for <see cref="AnatomicalWorkspace"/>
-        /// to guarantee deterministic release via C# using blocks without boxing.
+        /// to provide deterministic release via C# using blocks without boxing.
+        /// Leases must be disposed on the thread that acquired them.
         /// </summary>
         public struct WorkspaceLease : IDisposable
         {
             public readonly AnatomicalWorkspace Workspace;
+            private readonly ulong leaseGeneration;
             private bool isDisposed;
 
             public WorkspaceLease(AnatomicalWorkspace workspace)
             {
                 Workspace = workspace;
+                leaseGeneration = workspace != null ? workspace.LeaseGeneration : 0;
                 isDisposed = false;
             }
 
@@ -44,7 +48,7 @@ namespace OverHaulers
                     isDisposed = true;
                     if (Workspace != null)
                     {
-                        ReleaseWorkspace(Workspace);
+                        ReleaseWorkspace(Workspace, leaseGeneration);
                     }
                 }
             }
@@ -62,10 +66,18 @@ namespace OverHaulers
         [ThreadStatic]
         private static uint allocatedSlotMask;
 
+        [ThreadStatic]
+        private static int activeLeaseCount;
+
+        [ThreadStatic]
+        private static int threadPoolGeneration;
+
+        private static int poolGeneration;
+
         /// <summary>Synchronization root for cross-thread tracking and mass invalidation.</summary>
         private static readonly object syncRoot = new object();
 
-        /// <summary>Registry tracking all instantiated workspaces via weak references for lifecycle sweeps.</summary>
+        /// <summary>Registry of workspaces registered since the latest pool reset, held by weak reference.</summary>
         private static readonly List<System.WeakReference<AnatomicalWorkspace>> allWorkspaces = 
             new List<System.WeakReference<AnatomicalWorkspace>>();
 
@@ -94,6 +106,8 @@ namespace OverHaulers
         /// <returns>A cleared and ready-to-use <see cref="AnatomicalWorkspace"/>.</returns>
         internal static AnatomicalWorkspace GetWorkspaceInternal()
         {
+            RefreshThreadPoolIfIdle();
+
             if (threadWorkspaces == null)
             {
                 threadWorkspaces = new AnatomicalWorkspace[MaxWorkspacePoolDepth];
@@ -124,7 +138,9 @@ namespace OverHaulers
 
                     ws.Clear();
                     ws.ActiveLeaseSlot = i;
+                    ws.LeaseGeneration = unchecked(ws.LeaseGeneration + 1);
                     ws.IsLeased = true;
+                    activeLeaseCount++;
                     return ws;
                 }
             }
@@ -136,7 +152,9 @@ namespace OverHaulers
             int capacity = Math.Max(AnatomicalWorkspace.DefaultWorkspaceCapacity, TopologyLayoutCompiler.GlobalMaxPartCount);
             AnatomicalWorkspace unpooledWs = new AnatomicalWorkspace(capacity);
             unpooledWs.ActiveLeaseSlot = -1;
+            unpooledWs.LeaseGeneration = 1;
             unpooledWs.IsLeased = true;
+            activeLeaseCount++;
 
             lock (syncRoot)
             {
@@ -155,9 +173,11 @@ namespace OverHaulers
         /// Completely safe against out-of-order disposals.
         /// </summary>
         /// <param name="workspace">The workspace instance to release.</param>
-        internal static void ReleaseWorkspace(AnatomicalWorkspace workspace)
+        /// <param name="leaseGeneration">The generation captured when the workspace was leased.</param>
+        internal static void ReleaseWorkspace(AnatomicalWorkspace workspace, ulong leaseGeneration)
         {
-            if (workspace == null || !workspace.IsLeased) return;
+            // BREAKPOINT ANCHOR: Reject Stale Workspace Lease Copies
+            if (workspace == null || !workspace.IsLeased || workspace.LeaseGeneration != leaseGeneration) return;
 
             int slot = workspace.ActiveLeaseSlot;
             workspace.Clear(); // Sets IsLeased = false and ActiveLeaseSlot = -1
@@ -166,6 +186,9 @@ namespace OverHaulers
             {
                 allocatedSlotMask &= ~(1u << slot);
             }
+
+            activeLeaseCount--;
+            RefreshThreadPoolIfIdle();
         }
 
         #endregion
@@ -188,31 +211,44 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Flushes and nullifies all instantiated workspaces across all threads.
-        /// Typically invoked on game initialization, def reloading, or save transitions.
+        /// Invalidates thread-local pools without modifying workspaces held by active leases.
+        /// Each thread resets its pool after its final lease is released or before its next lease.
         /// </summary>
         public static void ClearPools()
         {
             lock (syncRoot)
             {
-                for (int i = allWorkspaces.Count - 1; i >= 0; i--)
-                {
-                    if (allWorkspaces[i].TryGetTarget(out AnatomicalWorkspace ws))
-                    {
-                        ws.ResetBuffersToBaseline();
-                    }
-                }
+                Interlocked.Increment(ref poolGeneration);
                 allWorkspaces.Clear();
+            }
+
+            RefreshThreadPoolIfIdle();
+        }
+
+        private static void RefreshThreadPoolIfIdle()
+        {
+            int currentGeneration = Volatile.Read(ref poolGeneration);
+            if (threadPoolGeneration == currentGeneration || activeLeaseCount != 0) return;
+
+            // BREAKPOINT ANCHOR: Defer Pool Reset Until Local Leases Complete
+            if (threadWorkspaces != null)
+            {
+                for (int i = 0; i < threadWorkspaces.Length; i++)
+                {
+                    threadWorkspaces[i]?.ResetBuffersToBaseline();
+                }
             }
 
             allocatedSlotMask = 0;
             threadWorkspaces = null;
+            threadPoolGeneration = currentGeneration;
         }
 
         /// <summary>
-        /// Traverses the reference collection to evaluate the exact number of active thread-local workspace allocations.
+        /// Counts live workspaces registered since the latest pool reset.
+        /// Workspaces retained by an active lease across a reset are not included.
         /// </summary>
-        /// <returns>The total count of active thread-local workspace instances.</returns>
+        /// <returns>The number of live, registered workspace instances.</returns>
         public static int GetAllocatedWorkspaceCount()
         {
             // BREAKPOINT ANCHOR: Active Workspace Count Query

@@ -136,10 +136,7 @@ namespace OverHaulers
             capacityCache.Clear();
             staleKeysScratch.Clear();
 
-            // Drain any remaining deferred invalidations before clearing the cache.
-            while (deferredInvalidations.TryDequeue(out _)) { }
-
-            System.Threading.Interlocked.Exchange(ref deferredInvalidationCount, 0);
+            DiscardDeferredInvalidations(deferredInvalidations, ref deferredInvalidationCount);
             cachedActiveCount = -1;
             cachedExpiryBase = MinFastPathTicks;
             lastCapturedMainThreadTick = 0;
@@ -536,6 +533,16 @@ namespace OverHaulers
             {
                 System.Threading.Interlocked.Decrement(ref deferredInvalidationCount);
                 Invalidate(thingID);
+            }
+        }
+
+        /// <summary>Discards queued invalidations without cancelling reservations held by in-flight producers.</summary>
+        internal static void DiscardDeferredInvalidations(ConcurrentQueue<int> queue, ref int reservationCount)
+        {
+            // BREAKPOINT ANCHOR: Deferred Invalidation Reset Accounting
+            while (queue.TryDequeue(out _))
+            {
+                System.Threading.Interlocked.Decrement(ref reservationCount);
             }
         }
 

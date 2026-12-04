@@ -100,6 +100,9 @@ namespace OverHaulers
         public static SettingsSchemaVersion CurrentSchemaVersion =>
             new SettingsSchemaVersion(CurrentSettingsVersion, CurrentSettingsSubVersion);
 
+        /// <summary>True when the loaded settings file belongs to a newer schema and must not be overwritten.</summary>
+        public bool IsSettingsWriteProtected => isSettingsWriteProtected;
+
         #endregion
 
         #region 3. [SEC-00] PUBLIC MIGRATION & JOURNAL EMISSION API
@@ -152,7 +155,7 @@ namespace OverHaulers
             else if (notice.Kind == SchemaNoticeKind.NewerSchema)
             {
                 OHLog.Event(
-                    "OverHaulers_Event_Settings_SchemaNewer",
+                    "OverHaulers_Event_Settings_SchemaNewerProtected",
                     notice.LoadedSchema.ToString(),
                     CurrentSchemaVersion.ToString());
             }
@@ -204,13 +207,14 @@ namespace OverHaulers
         /// Evaluates loaded settings schema version, executing forward migrations or recording
         /// a non-destructive rollback notice when a newer schema is encountered.
         /// </summary>
-        private void EvaluateSchemaState()
+        internal void EvaluateSchemaState()
         {
             int safeMajor = settingsVersion < 0 ? 0 : settingsVersion;
             int safeMinor = settingsSubVersion < 0 ? 0 : settingsSubVersion;
 
             SettingsSchemaVersion loadedSchema = new SettingsSchemaVersion(safeMajor, safeMinor);
             SettingsSchemaVersion currentSchema = CurrentSchemaVersion;
+            isSettingsWriteProtected = loadedSchema > currentSchema;
 
             if (loadedSchema < currentSchema)
             {
@@ -224,9 +228,8 @@ namespace OverHaulers
                     LoadedSchema = loadedSchema
                 };
             }
-            else if (loadedSchema > currentSchema)
+            else if (isSettingsWriteProtected)
             {
-                // Preserve compatible settings safely without raising warnings or overwriting newer XML on disk.
                 pendingSchemaNotice = new PendingSchemaNotice
                 {
                     Kind = SchemaNoticeKind.NewerSchema,

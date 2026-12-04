@@ -220,11 +220,7 @@ namespace OverHaulers
             {
                 CleanDeltasRecursive(part);
                 float healthBefore = headlessPawn.health.hediffSet.GetPartHealth(part);
-                headlessPawn.health.RestorePart(part, null, checkStateChange: false);
-                Hediff missing = HediffMaker.MakeHediff(HediffDefOf.MissingBodyPart, headlessPawn, part);
-                if (missing == null)
-                    throw new InvalidOperationException("Could not create the missing-part hediff.");
-                headlessPawn.health.AddHediff(missing, part);
+                Hediff missing = ApplySandboxMissingPart(part);
                 float healthAfter = 0f;
 
                 if (!DamageDeltas.TryGetValue(part, out List<SimulatedDamage> changes))
@@ -246,6 +242,17 @@ namespace OverHaulers
                 DirtyHealthCache();
                 BumpLiveIntentGeneration();
             }
+        }
+
+        /// <summary>Applies the engine missing-part state to the selected sandbox branch.</summary>
+        private Hediff ApplySandboxMissingPart(BodyPartRecord part)
+        {
+            headlessPawn.health.RestorePart(part, null, checkStateChange: false);
+            Hediff missing = HediffMaker.MakeHediff(HediffDefOf.MissingBodyPart, headlessPawn, part);
+            if (missing == null)
+                throw new InvalidOperationException("Could not create the sandbox missing-part state.");
+            headlessPawn.health.AddHediff(missing, part);
+            return missing;
         }
 
         #endregion

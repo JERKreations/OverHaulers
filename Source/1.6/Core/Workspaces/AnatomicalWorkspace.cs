@@ -138,6 +138,9 @@ namespace OverHaulers
         /// <summary>True if this workspace is currently leased out via WorkspacePool.</summary>
         internal bool IsLeased { get; set; } = false;
 
+        /// <summary>Generation of the current or most recent pool lease.</summary>
+        internal ulong LeaseGeneration { get; set; }
+
         #endregion
 
         #region 3. CONSTRUCTOR & INITIALIZATION

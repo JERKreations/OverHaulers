@@ -42,8 +42,7 @@ namespace OverHaulers
             }
 
             // BREAKPOINT ANCHOR: Live Physical Outcome Resolution
-            List<BodyPartRecord> pendingRestorations = GetPendingRestorations(harness);
-            AddPartStateChanges(harness, pawn, changes);
+            List<BodyPartRecord> pendingRestorations = AddPartStateChanges(harness, pawn, changes);
             AddReplacementChanges(harness, pawn, changes);
             AddImplantChanges(harness, pawn, changes, pendingRestorations);
             AddDamageChanges(harness, pawn, changes, pendingRestorations);
@@ -76,11 +75,13 @@ namespace OverHaulers
 
             if (intent.Kind == MedicalLiveChangeKind.InstallReplacement ||
                 intent.Kind == MedicalLiveChangeKind.InstallImplant ||
-                intent.Kind == MedicalLiveChangeKind.RemoveBodyPart ||
                 intent.Kind == MedicalLiveChangeKind.RestoreNaturalPart)
             {
                 return ResolveRecipeChange(pawn, intent, MedicalLiveActionPolicy.InstantPhysicalOutcome);
             }
+
+            if (intent.Kind == MedicalLiveChangeKind.RemoveBodyPart)
+                return ResolvePartRemoval(pawn, intent);
 
             if (intent.Kind == MedicalLiveChangeKind.ApplyDamage)
             {
@@ -98,6 +99,9 @@ namespace OverHaulers
                     ready ? intent.Part : null,
                     ready ? null : "OverHaulers_LiveChange_Reason_StaleTarget");
             }
+
+            if (intent.Kind == MedicalLiveChangeKind.RestoreNaturalBranchDirectly)
+                return ResolveDirectRestoration(pawn, intent);
 
             return new MedicalLiveChange(
                 intent,
@@ -225,26 +229,11 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Retrieves the list of body parts pending restoration from the sandbox harness.
-        /// </summary>
-        /// <param name="harness">The sandbox pawn harness containing the current intents and bound live pawn.</param>
-        /// <returns>A list of body parts pending restoration.</returns>
-        private static List<BodyPartRecord> GetPendingRestorations(SandboxPawnHarness harness)
-        {
-            var result = new List<BodyPartRecord>();
-            foreach (KeyValuePair<BodyPartRecord, SimulatedPartStateChange> pair in harness.PartStateDeltas)
-            {
-                if (!pair.Value.IsRemoval) result.Add(pair.Key);
-            }
-            return result;
-        }
-
-        /// <summary>
-        /// Determines whether the specified body part or any of its descendants are covered by pending restorations.
+        /// Determines whether the specified body part is covered by a pending restoration of it or an ancestor.
         /// </summary>
         /// <param name="part">The body part to check.</param>
         /// <param name="pendingRestorations">The list of body parts pending restoration.</param>
-        /// <returns>True if the part or any descendant is covered by restoration; otherwise, false.</returns>
+        /// <returns>True if the part is covered by a pending restoration; otherwise, false.</returns>
         private static bool IsPartOrDescendantCoveredByRestoration(
             BodyPartRecord part,
             List<BodyPartRecord> pendingRestorations)
@@ -267,13 +256,15 @@ namespace OverHaulers
         /// <param name="harness">The sandbox pawn harness containing the current intents and bound live pawn.</param>
         /// <param name="pawn">The live pawn for whom the changes are being compiled.</param>
         /// <param name="changes">The list to which resolved medical live changes will be added.</param>
-        private static void AddPartStateChanges(
+        /// <returns>The restoration branches that are ready in execution order.</returns>
+        private static List<BodyPartRecord> AddPartStateChanges(
             SandboxPawnHarness harness,
             Pawn pawn,
             List<MedicalLiveChange> changes)
         {
             var restorations = new List<SimulatedPartStateChange>();
             var removals = new List<SimulatedPartStateChange>();
+            var readyRestorations = new List<BodyPartRecord>();
             foreach (KeyValuePair<BodyPartRecord, SimulatedPartStateChange> pair in harness.PartStateDeltas)
             {
                 SimulatedPartStateChange state = pair.Value;
@@ -289,15 +280,39 @@ namespace OverHaulers
                 MedicalLiveChangeIntent intent = new MedicalLiveChangeIntent(
                     state.IsRemoval
                         ? MedicalLiveChangeKind.RemoveBodyPart
-                        : MedicalLiveChangeKind.RestoreNaturalPart,
+                        : state.Recipe == null
+                            ? MedicalLiveChangeKind.RestoreNaturalBranchDirectly
+                            : MedicalLiveChangeKind.RestoreNaturalPart,
                     state.Part,
                     state.Recipe,
                     null,
                     null,
                     state.IsRemoval ? 1f : 0f,
                     state.DisplayLabel);
-                changes.Add(ResolveRecipeChange(pawn, intent, MedicalLiveActionPolicy.InstantPhysicalOutcome));
+                MedicalLiveChange change;
+                if (state.IsRemoval)
+                {
+                    change = ResolvePartRemoval(
+                        pawn,
+                        intent,
+                        IsPartOrDescendantCoveredByRestoration(state.Part, readyRestorations));
+                }
+                else if (intent.Kind == MedicalLiveChangeKind.RestoreNaturalBranchDirectly)
+                {
+                    change = ResolveDirectRestoration(
+                        pawn,
+                        intent,
+                        IsPartOrDescendantCoveredByRestoration(state.Part?.parent, readyRestorations));
+                }
+                else
+                {
+                    change = ResolveRecipeChange(pawn, intent, MedicalLiveActionPolicy.InstantPhysicalOutcome);
+                }
+                changes.Add(change);
+                if (!state.IsRemoval && change.Status == MedicalLiveChangeStatus.Ready)
+                    readyRestorations.Add(state.Part);
             }
+            return readyRestorations;
         }
 
         /// <summary>
@@ -332,7 +347,51 @@ namespace OverHaulers
 
         #endregion
 
-        #region 3. [TEST-07] NATIVE RECIPE RESOLUTION
+        #region 3. [TEST-07] LIVE OUTCOME RESOLUTION
+
+        /// <summary>Resolves a removal against the current or pending branch state.</summary>
+        private static MedicalLiveChange ResolvePartRemoval(
+            Pawn pawn,
+            MedicalLiveChangeIntent intent,
+            bool allowPendingRestoration = false)
+        {
+            if (!SandboxPawnHarness.CanRemoveNaturalBranch(pawn, intent.Part, allowPendingRestoration))
+            {
+                return new MedicalLiveChange(
+                    intent,
+                    MedicalLiveActionPolicy.InstantPhysicalOutcome,
+                    MedicalLiveChangeStatus.Stale,
+                    null,
+                    "OverHaulers_LiveChange_Reason_RemovalBlocked");
+            }
+            if (intent.Recipe != null)
+                return ResolveRecipeChange(pawn, intent, MedicalLiveActionPolicy.InstantPhysicalOutcome);
+
+            return new MedicalLiveChange(
+                intent,
+                MedicalLiveActionPolicy.InstantPhysicalOutcome,
+                MedicalLiveChangeStatus.Ready,
+                intent.Part,
+                null);
+        }
+
+        /// <summary>Resolves a direct branch restoration without treating it as an available surgery.</summary>
+        private static MedicalLiveChange ResolveDirectRestoration(
+            Pawn pawn,
+            MedicalLiveChangeIntent intent,
+            bool allowPendingAncestorRestoration = false)
+        {
+            bool ready = intent.Recipe == null && IsPawnPart(pawn, intent.Part) &&
+                pawn.health?.hediffSet != null &&
+                (SandboxPawnHarness.CanRestoreNaturalBranch(pawn, intent.Part) ||
+                    allowPendingAncestorRestoration);
+            return new MedicalLiveChange(
+                intent,
+                MedicalLiveActionPolicy.InstantPhysicalOutcome,
+                ready ? MedicalLiveChangeStatus.Ready : MedicalLiveChangeStatus.Stale,
+                ready ? intent.Part : null,
+                ready ? null : "OverHaulers_LiveChange_Reason_StaleTarget");
+        }
 
         /// <summary>
         /// Resolves a medical live change for a recipe, taking into account the pawn's current state and the proposed action policy.

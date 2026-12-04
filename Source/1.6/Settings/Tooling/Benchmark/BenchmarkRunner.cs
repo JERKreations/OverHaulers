@@ -54,7 +54,7 @@ namespace OverHaulers
         public double SolvesPerSecond;
         /// <summary>Generation-0 garbage collections observed during the timed loop; 0 is expected.</summary>
         public int GcCollections;
-        /// <summary>True when the sandbox pawn could not be built or solved, so the timing fields are not valid.</summary>
+        /// <summary>True when setup or any measured solve failed, so the timing fields are not valid.</summary>
         public bool Failed;
     }
 
@@ -436,10 +436,10 @@ namespace OverHaulers
                 {
                     long t0 = Stopwatch.GetTimestamp();
 
-                    MassCapacityEvaluationResult result = MassCapacitySolver.EvaluateMassCapacityForPawn(
-                        sandboxPawn, baseline);
+                    MassCapacityEvaluationResult result = MassCapacitySolver.EvaluateMassCapacityWithStatus(
+                        new PawnAnatomicalSource(sandboxPawn), baseline, out bool solved);
 
-                    bool solved = result.BiologicalBaseline > 0f;
+                    solved = solved && result.BiologicalBaseline > 0f;
 
                     long t1 = Stopwatch.GetTimestamp();
                     optimiserDefeatSink += result.SolvedOffset;
@@ -492,7 +492,7 @@ namespace OverHaulers
                 Profile = job.Profile,
                 Samples = sampleCount,
                 GcCollections = gcAccumulated,
-                Failed = sandboxPawn == null || sampleCount == 0 || failedSolves > sampleCount / 2
+                Failed = sandboxPawn == null || sampleCount == 0 || failedSolves > 0
             };
 
             if (!result.Failed)

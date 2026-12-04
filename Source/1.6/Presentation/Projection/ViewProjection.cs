@@ -7,6 +7,14 @@ using Verse;
 
 namespace OverHaulers
 {
+    /// <summary>Outcome of an attempted presentation projection.</summary>
+    public enum ProjectionStatus
+    {
+        Failed,
+        NoVisualModel,
+        Complete
+    }
+
     /// <summary>
     /// [VIEW-02] VIEW PROJECTION COMPILER
     /// Stateless view projection compiler translating mathematical workspace vectors into passive visual node hierarchies.
@@ -85,14 +93,17 @@ namespace OverHaulers
         /// <param name="source">The anatomical data source providing biological metrics and def definitions.</param>
         /// <param name="baselineCapacity">The pawn's biological baseline capacity in kilograms.</param>
         /// <param name="targetModel">The target mass model to populate with visual tree nodes and explanations.</param>
+        /// <param name="status">Whether projection failed, had no visual model, or completed.</param>
         /// <param name="diagnosticPrecision">Format the explanation with diagnostic precision.</param>
-        /// <returns>A populated <see cref="MassCapacityEvaluationResult"/> value containing all solved metrics.</returns>
-        public static MassCapacityEvaluationResult InspectAndProject<TSource>(
+        /// <returns>The numerical result, or a fallback if inspection fails.</returns>
+        public static MassCapacityEvaluationResult InspectAndProjectWithStatus<TSource>(
             TSource source,
             float baselineCapacity,
             MassCapacityModel targetModel,
+            out ProjectionStatus status,
             bool diagnosticPrecision = false) where TSource : struct, IAnatomicalDataSource
         {
+            status = ProjectionStatus.Failed;
             if (!UnityData.IsInMainThread || isProjectingView)
             {
                 return MassCapacityEvaluationResult.Fallback;
@@ -112,11 +123,12 @@ namespace OverHaulers
 
                     // Ingress and solve with cold metadata enabled for UI tooltips
                     MassCapacityEvaluationResult result = MassCapacitySolver.SolveSource(
-                        source, baselineCapacity, workspace, populateColdMetadata: true);
+                        source, baselineCapacity, workspace, populateColdMetadata: true, out _);
 
                     if (result.BiologicalBaseline <= 0f && Math.Abs(result.SolvedOffset - MassCapacitySolver.FallbackMassOffsetKg) < 0.001f)
                     {
                         targetModel.ResetPool();
+                        status = ProjectionStatus.NoVisualModel;
                         return result;
                     }
 
@@ -132,13 +144,21 @@ namespace OverHaulers
                     targetModel.ConfigurablePercentileFloorKg = baselineCapacity * floorFactor;
 
                     // BREAKPOINT ANCHOR: Build visual projection hierarchy while workspace is pinned
-                    RebuildDetailedModel(source, targetModel, result.SolvedOffset, baselineCapacity, workspace, diagnosticPrecision);
+                    if (RebuildDetailedModel(source, targetModel, result.SolvedOffset, baselineCapacity, workspace, diagnosticPrecision))
+                    {
+                        status = ProjectionStatus.Complete;
+                    }
+                    else
+                    {
+                        targetModel.ResetPool();
+                    }
 
                     return result;
                 }
             }
             catch (Exception ex)
             {
+                status = ProjectionStatus.Failed;
                 string targetName = source.EntityLabel ?? "Unknown";
                 OHLog.Warn("Presentation.InfoCard.Inspect", ex, $"Failed to inspect and project view for pawn {targetName}.");
                 targetModel?.ResetPool();
@@ -146,10 +166,32 @@ namespace OverHaulers
             }
         }
 
+        /// <summary>Projects a source while preserving the original presentation API.</summary>
+        public static MassCapacityEvaluationResult InspectAndProject<TSource>(
+            TSource source,
+            float baselineCapacity,
+            MassCapacityModel targetModel,
+            bool diagnosticPrecision = false) where TSource : struct, IAnatomicalDataSource
+        {
+            return InspectAndProjectWithStatus(source, baselineCapacity, targetModel, out _, diagnosticPrecision);
+        }
+
         /// <summary>
         /// [VIEW-02-B] Secondary presentation entry point projecting a live RimWorld <see cref="Pawn"/>.
         /// Thin inlined hand-off wrapping the pawn in a stack <see cref="PawnAnatomicalSource"/>.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static MassCapacityEvaluationResult InspectAndProjectForPawnWithStatus(
+            Pawn pawn,
+            float baselineCapacity,
+            MassCapacityModel targetModel,
+            out ProjectionStatus status,
+            bool diagnosticPrecision = false)
+        {
+            return InspectAndProjectWithStatus(new PawnAnatomicalSource(pawn), baselineCapacity, targetModel, out status, diagnosticPrecision);
+        }
+
+        /// <summary>Projects a pawn while preserving the original presentation API.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static MassCapacityEvaluationResult InspectAndProjectForPawn(
             Pawn pawn,
@@ -157,7 +199,7 @@ namespace OverHaulers
             MassCapacityModel targetModel,
             bool diagnosticPrecision = false)
         {
-            return InspectAndProject(new PawnAnatomicalSource(pawn), baselineCapacity, targetModel, diagnosticPrecision);
+            return InspectAndProjectForPawnWithStatus(pawn, baselineCapacity, targetModel, out _, diagnosticPrecision);
         }
 
         #endregion
@@ -168,7 +210,7 @@ namespace OverHaulers
         /// Projects the compiled anatomical workspace into a passive visual node hierarchy for UI rendering.
         /// Canonical generic implementation preserving unboxed <see cref="IAnatomicalDataSource"/> access.
         /// </summary>
-        private static void RebuildDetailedModel<TSource>(
+        private static bool RebuildDetailedModel<TSource>(
             TSource source,
             MassCapacityModel massModel,
             float solvedOffset,
@@ -176,11 +218,11 @@ namespace OverHaulers
             AnatomicalWorkspace workspace,
             bool diagnosticPrecision = false) where TSource : struct, IAnatomicalDataSource
         {
-            if (!UnityData.IsInMainThread || massModel == null || !source.IsValidBiologicalState) return;
+            if (!UnityData.IsInMainThread || massModel == null || !source.IsValidBiologicalState) return false;
 
             if (isProjectingView)
             {
-                return;
+                return false;
             }
 
             try
@@ -193,7 +235,11 @@ namespace OverHaulers
                 BodyDef bodyDef = source.BodyDef ?? workspace?.GetPartRecord(0)?.body ?? BodyDefOf.Human;
 
                 SpeciesTopologyTemplate template = TopologyLayoutCompiler.GetOrCreateTopologyTemplate(bodyDef);
-                if (template == null) return;
+                if (template == null)
+                {
+                    OHLog.Warn("Presentation.InfoCard.Topology", null, "Failed to resolve topology for view projection.");
+                    return false;
+                }
 
                 // Snapshot Biological Capacities (synchronizing workspace cached consciousness)
                 BiologicalCapacitySnapshot capacitySnapshot;
@@ -307,12 +353,13 @@ namespace OverHaulers
                 }
 
                 massModel.Explanation = ReportFormatter.BuildExplanation(massModel, diagnosticPrecision);
+                return true;
             }
             catch (Exception ex)
             {
                 string targetName = source.EntityLabel ?? "Unknown";
                 OHLog.Warn("Presentation.InfoCard.Project", ex, $"Failed to project view for pawn {targetName}.");
-                massModel.ResetPool();
+                return false;
             }
             finally
             {

@@ -45,6 +45,7 @@ namespace OverHaulers
             Expect.Equal(0, table.OccupiedSlotsCount, "occupancy after writing non-positive IDs");
             Expect.Equal(0f, table.GetOffsetThreadSafe(-7), "offset of negative ID");
             Expect.True(!table.Evict(-7), "evicting a negative ID must report false");
+            Expect.True(!table.TryReadState(0, out _, out _), "empty slot must not match ID zero");
 
             // Float bit-level round-trip across extremes and negatives
             float[] samples = { 0f, -12.5f, 123456.78f, -0.0001f, 0.001f, 9999.99f };
@@ -67,6 +68,23 @@ namespace OverHaulers
             table.WriteState(10, -3f);
             Expect.Equal(-3f, table.GetOffsetThreadSafe(10), "offset after overwrite");
             Expect.Equal(1, table.OccupiedSlotsCount, "overwrite must not grow occupancy");
+
+            table.WriteStateWithBaselineGuard(10, -3f, baselineBlocked: true);
+            Expect.True(table.TryReadState(10, out float guardedOffset, out bool baselineBlocked), "guarded snapshot must be readable");
+            Expect.Equal(-3f, guardedOffset, "guarded snapshot offset");
+            Expect.True(baselineBlocked, "guarded snapshot must preserve the baseline guard");
+            table.WriteState(10, 7.5f);
+            Expect.True(table.TryReadState(10, out _, out baselineBlocked) && !baselineBlocked, "overwrite must clear the baseline guard");
+
+            table.WriteCompleteState(10, -3f, true, 42f);
+            Expect.True(table.TryReadCompleteState(10, out float completeOffset, out baselineBlocked, out float finalCapacity, out bool hasFinal) &&
+                completeOffset == -3f && baselineBlocked && hasFinal && finalCapacity == 42f, "complete snapshot must round-trip coherently");
+            table.WriteState(10, 7.5f);
+            Expect.True(table.TryReadCompleteState(10, out _, out _, out _, out hasFinal) && !hasFinal,
+                "legacy writes must not retain an obsolete final capacity");
+            table.WriteCompleteState(10, 0f, false, 0f);
+            Expect.True(table.TryReadCompleteState(10, out _, out _, out finalCapacity, out hasFinal) && hasFinal && finalCapacity == 0f,
+                "zero final capacity must remain distinguishable from an absent value");
 
             table.WriteState(11, 4f);
             Expect.Equal(4f, table.GetOffsetThreadSafe(11), "offset for distinct key");
@@ -100,7 +118,7 @@ namespace OverHaulers
             for (int victim = 0; victim < ids.Count; victim++)
             {
                 table.Reset();
-                for (int i = 0; i < ids.Count; i++) table.WriteState(ids[i], ids[i]);
+                for (int i = 0; i < ids.Count; i++) table.WriteCompleteState(ids[i], ids[i], i % 2 == 0, ids[i] * 2f);
 
                 Expect.True(table.Evict(ids[victim]), "evicting cluster member " + victim);
 
@@ -108,6 +126,11 @@ namespace OverHaulers
                 {
                     float expected = i == victim ? 0f : ids[i];
                     Expect.Equal(expected, table.GetOffsetThreadSafe(ids[i]), "member " + i + " after evicting member " + victim);
+                    if (i != victim)
+                    {
+                        Expect.True(table.TryReadCompleteState(ids[i], out _, out bool blocked, out float final, out bool hasFinal) &&
+                            blocked == (i % 2 == 0) && hasFinal && final == ids[i] * 2f, "complete snapshot after cluster shift");
+                    }
                 }
 
                 Expect.Equal(ids.Count - 1, table.OccupiedSlotsCount, "occupancy after evicting member " + victim);
@@ -204,8 +227,7 @@ namespace OverHaulers
         private static void CheckConcurrentReaders(SelfCheckContext ctx)
         {
             // Dynamic scaling stays enabled to exercise buffer publication while readers are active.
-            // Offsets derive from the pawn ID, so a torn read or key/payload mismatch shows up as a
-            // value that is neither "miss" nor the ID itself.
+            // Alternating payloads expose mismatched offsets, guards and final capacities.
             SnapshotTable table = new SnapshotTable(TestCapacity);
             List<int> ids = IdsForSlot(table, 70, 6);
             ids.AddRange(IdsForSlot(table, 71, 6));
@@ -224,8 +246,8 @@ namespace OverHaulers
                         for (int i = 0; i < ids.Count; i++)
                         {
                             int id = ids[i];
-                            float offset = table.GetOffsetThreadSafe(id);
-                            if (offset != 0f && offset != id)
+                            if (table.TryReadCompleteState(id, out float offset, out bool blocked, out float final, out bool hasFinal) &&
+                                (!hasFinal || offset != (blocked ? -id : id) || final != (blocked ? id * 2f : id * 3f)))
                             {
                                 Interlocked.Increment(ref violations);
                             }
@@ -246,7 +268,11 @@ namespace OverHaulers
             {
                 int id = ids[rng.Next(ids.Count)];
                 if (rng.Next(3) == 0) table.Evict(id);
-                else table.WriteState(id, id);
+                else
+                {
+                    bool blocked = rng.Next(2) == 0;
+                    table.WriteCompleteState(id, blocked ? -id : id, blocked, blocked ? id * 2f : id * 3f);
+                }
                 cycles++;
             }
 
@@ -282,11 +308,11 @@ namespace OverHaulers
             int growthOccupancy = (int)(TestCapacity * SnapshotTable.HighWatermarkRatio);
             for (int i = 1; i < growthOccupancy; i++)
             {
-                table.WriteState(i, (float)i);
+                table.WriteCompleteState(i, (float)i, i % 2 == 0, i * 2f);
             }
 
             Expect.Equal(TestCapacity, table.Capacity, "synthetic table must not expand before the high watermark");
-            table.WriteState(growthOccupancy, (float)growthOccupancy);
+            table.WriteCompleteState(growthOccupancy, (float)growthOccupancy, growthOccupancy % 2 == 0, growthOccupancy * 2f);
             Expect.Equal(TestCapacity << 1, table.Capacity, "synthetic table must expand at the configured high watermark");
             Expect.Equal(growthOccupancy, table.OccupiedSlotsCount, "occupancy must remain accurate after expansion");
 
@@ -294,6 +320,8 @@ namespace OverHaulers
             for (int i = 1; i <= growthOccupancy; i++)
             {
                 Expect.Equal((float)i, table.GetOffsetThreadSafe(i), "offset of key " + i + " after expansion");
+                Expect.True(table.TryReadCompleteState(i, out _, out bool blocked, out float final, out bool hasFinal) &&
+                    blocked == (i % 2 == 0) && hasFinal && final == i * 2f, "complete snapshot after expansion");
             }
 
             int contractionOccupancy = (int)((TestCapacity << 1) * SnapshotTable.LowWatermarkRatio);
@@ -311,6 +339,8 @@ namespace OverHaulers
             for (int i = 1; i <= contractionOccupancy; i++)
             {
                 Expect.Equal((float)i, table.GetOffsetThreadSafe(i), "offset of key " + i + " after contraction");
+                Expect.True(table.TryReadCompleteState(i, out _, out bool blocked, out float final, out bool hasFinal) &&
+                    blocked == (i % 2 == 0) && hasFinal && final == i * 2f, "complete snapshot after contraction");
             }
 
             table.Reset();

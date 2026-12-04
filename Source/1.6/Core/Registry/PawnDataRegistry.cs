@@ -136,10 +136,7 @@ namespace OverHaulers
             capacityCache.Clear();
             staleKeysScratch.Clear();
 
-            // Drain any remaining deferred invalidations before clearing the cache.
-            while (deferredInvalidations.TryDequeue(out _)) { }
-
-            System.Threading.Interlocked.Exchange(ref deferredInvalidationCount, 0);
+            DiscardDeferredInvalidations(deferredInvalidations, ref deferredInvalidationCount);
             cachedActiveCount = -1;
             cachedExpiryBase = MinFastPathTicks;
             lastCapturedMainThreadTick = 0;
@@ -174,6 +171,16 @@ namespace OverHaulers
             }
 
             OnPawnEvicted?.Invoke(thingID);
+        }
+
+        /// <summary>Evicts a previously cached pawn after it is observed to be ineligible on the main thread.</summary>
+        internal static void EvictIneligiblePawnIfCached(int thingID)
+        {
+            AssertMainThread("Ineligible Pawn Eviction");
+            if (capacityCache.ContainsKey(thingID))
+            {
+                EvictCacheEntry(thingID);
+            }
         }
 
         /// <summary>
@@ -539,6 +546,16 @@ namespace OverHaulers
             }
         }
 
+        /// <summary>Discards queued invalidations without cancelling reservations held by in-flight producers.</summary>
+        internal static void DiscardDeferredInvalidations(ConcurrentQueue<int> queue, ref int reservationCount)
+        {
+            // BREAKPOINT ANCHOR: Deferred Invalidation Reset Accounting
+            while (queue.TryDequeue(out _))
+            {
+                System.Threading.Interlocked.Decrement(ref reservationCount);
+            }
+        }
+
         /// <summary>
         /// Periodically sweeps the cache for entries unqueried beyond the configured inactivity threshold.
         /// </summary>
@@ -670,7 +687,7 @@ namespace OverHaulers
             node.AdvanceStateVersion();
 
             // Publish state atomically to the background snapshot table for pathfinding threads
-            MassSnapshotCache.WriteState(pawnId, result.SolvedOffset);
+            MassSnapshotCache.WriteCompleteState(pawnId, result.SolvedOffset, baselineCapacity <= 0f, result.FinalCapacity);
         }
 
         /// <summary>

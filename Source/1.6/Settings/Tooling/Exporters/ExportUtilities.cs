@@ -298,8 +298,8 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Writes the contents of the provided StringBuilder to an export file, using the specified file prefix, scope tag, and format. If writing
-        ///  to the primary export directory fails, a fallback directory is used.
+        /// Writes the contents of the provided StringBuilder to a new export file without overwriting existing reports.
+        /// If writing to the primary export directory fails, a fallback directory is used.
         /// </summary>
         /// <param name="builder">The StringBuilder containing the content to be written to the export file.</param>
         /// <param name="filePrefix">The prefix to use for the export file name.</param>
@@ -322,8 +322,7 @@ namespace OverHaulers
             try
             {
                 string exportDir = ResolveExportDirectory();
-                exportPath = Path.Combine(exportDir, fileName);
-                File.WriteAllText(exportPath, content);
+                exportPath = WriteNewExportFile(exportDir, fileName, content);
             }
             catch (Exception ex)
             {
@@ -333,9 +332,7 @@ namespace OverHaulers
                 string fallbackDir = Path.Combine(ResolveFallbackRootDirectory(), DateTime.Now.ToString("yyyy-MM-dd"));
                 if (!Directory.Exists(fallbackDir)) Directory.CreateDirectory(fallbackDir);
 
-                string fallbackPath = Path.Combine(fallbackDir, fileName);
-                File.WriteAllText(fallbackPath, content);
-                exportPath = fallbackPath;
+                exportPath = WriteNewExportFile(fallbackDir, fileName, content);
             }
             finally
             {
@@ -343,6 +340,33 @@ namespace OverHaulers
             }
 
             return exportPath;
+        }
+
+        /// <summary>Atomically reserves a unique name before writing an export in the specified directory.</summary>
+        private static string WriteNewExportFile(string directory, string fileName, string content)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            for (int suffix = 0; ; suffix++)
+            {
+                string candidate = Path.Combine(directory,
+                    suffix == 0 ? fileName : stem + "_" + suffix + extension);
+                FileStream stream;
+                try
+                {
+                    stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                }
+                catch (IOException)
+                {
+                    if (suffix == int.MaxValue || !File.Exists(candidate)) throw;
+                    continue;
+                }
+
+                using (stream)
+                using (StreamWriter writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                    writer.Write(content);
+                return candidate;
+            }
         }
 
         #endregion

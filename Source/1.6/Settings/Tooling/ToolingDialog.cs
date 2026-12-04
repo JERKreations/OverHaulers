@@ -39,6 +39,7 @@ namespace OverHaulers
         #region 2. STATIC BUFFERS & STATE
 
         private static DevTab activeTab = DevTab.TestBench;
+        private static bool mainMenuNoticeShown;
         private static Vector2 testBenchScrollPos = Vector2.zero;
         private static Vector2 benchmarkScrollPos = Vector2.zero;
         private static Vector2 telemetryScrollPos = Vector2.zero;
@@ -92,6 +93,17 @@ namespace OverHaulers
             TestBench.EnsureInitialized();
         }
 
+        /// <summary>Shows the main-menu compatibility notice once per application run.</summary>
+        public override void PostOpen()
+        {
+            base.PostOpen();
+
+            if (mainMenuNoticeShown || Current.ProgramState != ProgramState.Entry || Current.Game != null) return;
+
+            Find.WindowStack.Add(new Dialog_MessageBox("OverHaulers_ToolingDialog_MainMenuNotice".Translate()));
+            mainMenuNoticeShown = true;
+        }
+
         /// <summary>
         /// Called before the tooling dialog window is opened, ensuring necessary initializations.
         /// </summary>
@@ -120,6 +132,11 @@ namespace OverHaulers
 
             // 1. Window Header
             DrawHeader(inRect, ref curY);
+
+            if (settings != null && settings.IsSettingsWriteProtected)
+            {
+                curY = SettingsViewUtilities.DrawSettingsWriteProtectionNotice(inRect, curY);
+            }
 
             // 2. Navigation Tab Bar
             DrawTabBar(inRect, ref curY);

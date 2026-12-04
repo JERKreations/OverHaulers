@@ -49,7 +49,7 @@ namespace OverHaulers
     #region 2A. PART COUNTS
 
     /// <summary>
-    /// [TOPO-01] Aggregate counts of structural bones, root limbs, dual limbs, and head features.
+    /// [TOPO-01] Aggregate counts of structural bones, physical limb roots by their combined channels, and head features.
     /// Resides under Source/Core/Topology/.
     /// </summary>
     public struct PartCounts

@@ -156,6 +156,28 @@ namespace OverHaulers
         /// <summary>Current epoch for text measurement caching.</summary>
         private static int textMeasurementEpoch = -1;
 
+        /// <summary>Draws the session-only settings notice and returns the next vertical position.</summary>
+        public static float DrawSettingsWriteProtectionNotice(Rect bounds, float y)
+        {
+            string notice = CachedText("OverHaulers_Settings_NewerSchemaProtected");
+            float height = CalcTextHeight(notice, bounds.width, GameFont.Small);
+            GameFont originalFont = Text.Font;
+            bool originalWrap = Text.WordWrap;
+            try
+            {
+                Text.Font = GameFont.Small;
+                Text.WordWrap = true;
+                Widgets.Label(new Rect(bounds.x, y, bounds.width, height), notice);
+            }
+            finally
+            {
+                Text.Font = originalFont;
+                Text.WordWrap = originalWrap;
+            }
+
+            return y + height + ControlGap;
+        }
+
         /// <summary>
         /// Calculates the height required to render text within the specified width and font.
         /// </summary>

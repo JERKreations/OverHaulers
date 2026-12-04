@@ -28,14 +28,14 @@ namespace OverHaulers
 
     /// <summary>
     /// [DIAG-03] Multi-tier single-thread read latency results for the lock-free snapshot table.
-    /// Evaluates both L1-resident colony baselines (512 slots) and L2-resident high-load surges (4096 slots).
+    /// Evaluates colony baselines and high-load surges at their measured table capacities.
     /// </summary>
     public sealed class SnapshotReadResult
     {
-        /// <summary>Tier 1 metrics representing standard colony play (512 slots, 100% L1 Data Cache resident).</summary>
+        /// <summary>Tier 1 metrics representing a baseline colony population.</summary>
         public SnapshotTierMetrics Baseline;
 
-        /// <summary>Tier 2 metrics representing extreme high-fauna surges (4096 slots, L2 resident).</summary>
+        /// <summary>Tier 2 metrics representing a high-fauna surge population.</summary>
         public SnapshotTierMetrics Surge;
     }
 
@@ -62,7 +62,7 @@ namespace OverHaulers
 
     /// <summary>
     /// [DIAG-03] Snapshot table benchmark stage. Measures the lock-free table used by background pathfinding threads
-    /// against a private <see cref="SnapshotTable"/> instance across both L1 colony baselines and L2 scaled surges.
+    /// against a private <see cref="SnapshotTable"/> instance across colony baseline and scaled surge populations.
     /// Driven one time slice per frame by <see cref="BenchmarkRunner"/>; reader threads run continuously in the background
     /// while the main thread acts as the single writer.
     /// Resides under Source/Settings/Tooling/Benchmark/.
@@ -190,7 +190,7 @@ namespace OverHaulers
         public static float Progress01 { get; private set; }
 
         /// <summary>True once a run has recorded both read costs and contention scenarios.</summary>
-        public static bool HasResults => ReadResult != null && ContentionResults.Count > 0;
+        public static bool HasResults => ReadResult != null && ContentionResults.Count == 2;
 
         #endregion
 
@@ -225,7 +225,7 @@ namespace OverHaulers
             baselineHitIds = new int[BaselinePawnCount];
             baselineMissIds = new int[BaselinePawnCount];
 
-            // 1. Populate Tier 1 Baseline (100 pawns, sits inside 512 slots / 4 KB L1 cache)
+            // 1. Populate Tier 1 Baseline (100 pawns in 512 slots)
             for (int i = 0; i < BaselinePawnCount; i++)
             {
                 baselineHitIds[i] = 1000 + i * 7;
@@ -255,7 +255,7 @@ namespace OverHaulers
         /// </summary>
         public static void Abort()
         {
-            StopReaders();
+            StopReaders(out _);
             table = null;
             phase = Phase.Idle;
         }
@@ -268,7 +268,7 @@ namespace OverHaulers
         {
             switch (phase)
             {
-                // --- TIER 1: BASELINE COLONY (L1 CACHE) ---
+                // --- TIER 1: BASELINE COLONY ---
                 case Phase.BaselineReadHits:
                     if (RunReadBatches(baselineHitIds))
                     {
@@ -295,7 +295,7 @@ namespace OverHaulers
                     BeginPhase(Phase.SurgeReadHits);
                     break;
 
-                // --- TIER 2: SURGE POPULATION (L2 CACHE) ---
+                // --- TIER 2: SURGE POPULATION ---
                 case Phase.SurgeReadHits:
                     if (RunReadBatches(surgeHitIds))
                     {
@@ -418,7 +418,9 @@ namespace OverHaulers
         /// <param name="next">The contended phase to enter.</param>
         private static void StartContendedScenario(Phase next)
         {
-            StopReaders();
+            StopReaders(out bool readersStopped);
+            if (!readersStopped)
+                throw new InvalidOperationException("A previous snapshot benchmark reader did not stop.");
             table.ResetCounters();
             writerOperations = 0;
 
@@ -511,7 +513,9 @@ namespace OverHaulers
         private static void FinishContendedScenario(int writesPerFrame)
         {
             int readerCount = workers.Length;
-            long reads = StopReaders();
+            long reads = StopReaders(out bool readersStopped);
+            if (!readersStopped)
+                throw new InvalidOperationException("A snapshot benchmark reader did not stop; contention results are unavailable.");
             double seconds = scenarioWatch.Elapsed.TotalSeconds;
 
             ContentionResults.Add(new SnapshotContentionResult
@@ -526,31 +530,40 @@ namespace OverHaulers
         }
 
         /// <summary>
-        /// Signals every reader to stop, waits for them and returns the total reads they performed.
+        /// Signals initialized readers to stop and returns their reads only when all started threads have joined.
         /// </summary>
-        private static long StopReaders()
+        /// <param name="allStopped">False when a started reader did not stop within the timeout.</param>
+        private static long StopReaders(out bool allStopped)
         {
             long totalReads = 0;
+            allStopped = true;
 
             if (workers != null)
             {
                 for (int i = 0; i < workers.Length; i++)
                 {
-                    workers[i].StopRequested = true;
+                    if (workers[i] != null) workers[i].StopRequested = true;
                 }
 
-                for (int i = 0; i < readerThreads.Length; i++)
+                for (int i = 0; readerThreads != null && i < readerThreads.Length; i++)
                 {
-                    if (!readerThreads[i].Join(ReaderStopTimeoutMs))
+                    Thread thread = readerThreads[i];
+                    if (thread == null || (thread.ThreadState & System.Threading.ThreadState.Unstarted) != 0) continue;
+                    if (!thread.Join(ReaderStopTimeoutMs))
                     {
+                        allStopped = false;
                         OHLog.Warn("TestBench.SnapshotTableBenchmark", null, "A benchmark reader thread did not stop within " + ReaderStopTimeoutMs + " ms.");
                     }
                 }
 
-                for (int i = 0; i < workers.Length; i++)
+                if (allStopped)
                 {
-                    totalReads += workers[i].Reads;
-                    optimiserDefeatSink += workers[i].SinkValue;
+                    for (int i = 0; i < workers.Length; i++)
+                    {
+                        if (workers[i] == null) continue;
+                        totalReads += workers[i].Reads;
+                        optimiserDefeatSink += workers[i].SinkValue;
+                    }
                 }
             }
 
@@ -591,11 +604,11 @@ namespace OverHaulers
             SnapshotTierMetrics surgeTier = ReadResult.Surge;
 
             report.AppendLine("-- Snapshot table (lock-free reads used by background threads) --");
-            report.AppendLine("Colony baseline (L1 cache, " + baseTier.TableCapacity + " slots, " + baseTier.PawnCount + " pawns):   "
+            report.AppendLine("Colony baseline (" + baseTier.TableCapacity + " slots, " + baseTier.PawnCount + " pawns):   "
                 + BenchmarkRunner.FormatInvariant(baseTier.HitNanoseconds, "F1") + " ns (hit), "
                 + BenchmarkRunner.FormatInvariant(baseTier.MissNanoseconds, "F1") + " ns (miss) ["
                 + BenchmarkRunner.FormatInvariant(baseTier.LoadFactorPercent, "F0") + "% load]");
-            report.AppendLine("High-load surge (L2 cache, " + surgeTier.TableCapacity + " slots, " + surgeTier.PawnCount + " pawns):  "
+            report.AppendLine("High-load surge (" + surgeTier.TableCapacity + " slots, " + surgeTier.PawnCount + " pawns):  "
                 + BenchmarkRunner.FormatInvariant(surgeTier.HitNanoseconds, "F1") + " ns (hit), "
                 + BenchmarkRunner.FormatInvariant(surgeTier.MissNanoseconds, "F1") + " ns (miss) ["
                 + BenchmarkRunner.FormatInvariant(surgeTier.LoadFactorPercent, "F0") + "% load]");

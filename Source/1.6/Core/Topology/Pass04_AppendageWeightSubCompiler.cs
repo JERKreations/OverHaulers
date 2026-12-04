@@ -59,8 +59,7 @@ namespace OverHaulers
                 }
             }
 
-            // Traverse in parent-before-child DepthSortedIndices order so forked limb segments and decay-exempt
-            // subtrees inherit strictly from their immediate same-type parent.
+            // Traverse in parent-before-child order so limb segments inherit from their immediate physical branch parent.
             int[] depthSorted = template.DepthSortedIndices;
             for (int d = 0; d < partCount; d++)
             {
@@ -69,7 +68,8 @@ namespace OverHaulers
                 if (topology.Type == PartType.ManipulationPart || topology.Type == PartType.MovingPart || topology.Type == PartType.DualLimb)
                 {
                     var ext = bodyDef.AllParts[i].def?.GetCachedModExtension();
-                    bool continuesChain = topology.ParentIndex != -1 && tempPartTopologies[topology.ParentIndex].Type == topology.Type;
+                    bool continuesChain = topology.ParentIndex != -1 &&
+                        tempPartTopologies[topology.ParentIndex].RootPartIndex == topology.RootPartIndex;
                     bool directExempt = ext != null && ext.ignoreLimbDepthDecay;
                     bool parentExempt = continuesChain && isDecayExempt[topology.ParentIndex];
 
@@ -140,20 +140,17 @@ namespace OverHaulers
 
             #region 1B. Branch Summation & 3-Channel Normalization
 
-            // Initialize a dictionary to store the sum of unnormalized limb weights for each branch.
-            Dictionary<long, float> branchSumsMap = new Dictionary<long, float>(partCount);
+            float[] manipulationBranchSums = new float[partCount];
+            float[] movingBranchSums = new float[partCount];
 
-            // Iterate through all parts to accumulate the unnormalized limb weights for each branch.
+            // Each physical branch has one independent denominator per channel, even when segment types differ.
             for (int i = 0; i < partCount; i++)
             {
                 PartTopologyInfo topology = tempPartTopologies[i];
-                if (topology.Type == PartType.ManipulationPart || topology.Type == PartType.MovingPart || topology.Type == PartType.DualLimb)
-                {
-                    long branchKey = ((long)topology.Type << 32) | (long)(topology.RootPartIndex + 1);
-                    branchSumsMap[branchKey] = branchSumsMap.TryGetValue(branchKey, out float currentSum)
-                        ? currentSum + topology.UnnormalizedLimbWeight
-                        : topology.UnnormalizedLimbWeight;
-                }
+                if (topology.Type == PartType.ManipulationPart || topology.Type == PartType.DualLimb)
+                    manipulationBranchSums[topology.RootPartIndex] += topology.UnnormalizedLimbWeight;
+                if (topology.Type == PartType.MovingPart || topology.Type == PartType.DualLimb)
+                    movingBranchSums[topology.RootPartIndex] += topology.UnnormalizedLimbWeight;
             }
 
             // EQUAL UNDERLYING LIMB WEIGHTS:
@@ -189,16 +186,15 @@ namespace OverHaulers
                 }
                 else if (topology.Type == PartType.ManipulationPart || topology.Type == PartType.MovingPart || topology.Type == PartType.DualLimb)
                 {
-                    long branchKey = ((long)topology.Type << 32) | (long)(topology.RootPartIndex + 1);
-                    float branchSum = branchSumsMap.TryGetValue(branchKey, out float bSum) && bSum > 0f ? bSum : 1.0f;
-                    float normalizedBranchFraction = topology.UnnormalizedLimbWeight / branchSum;
+                    float manipSum = manipulationBranchSums[topology.RootPartIndex];
+                    float moveSum = movingBranchSums[topology.RootPartIndex];
 
                     float manipFactor = (topology.Type == PartType.ManipulationPart || topology.Type == PartType.DualLimb)
-                        ? (normalizedBranchFraction / manipChannelDivisor)
+                        ? (topology.UnnormalizedLimbWeight / (manipSum > 0f ? manipSum : 1.0f) / manipChannelDivisor)
                         : 0f;
 
                     float moveFactor = (topology.Type == PartType.MovingPart || topology.Type == PartType.DualLimb)
-                        ? (normalizedBranchFraction / moveChannelDivisor)
+                        ? (topology.UnnormalizedLimbWeight / (moveSum > 0f ? moveSum : 1.0f) / moveChannelDivisor)
                         : 0f;
 
                     template.WeightCore[i] = 0f;

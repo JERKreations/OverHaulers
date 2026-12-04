@@ -5,7 +5,7 @@ namespace OverHaulers
 {
     /// <summary>
     /// [VIEW-06] Static texture registry holding custom bundled UI icons and vanilla fallback handles.
-    /// Employs dual-version (1.5 / 1.6) safe texture resolution to prevent missing icon handles across game builds.
+    /// Resolves bundled icons first, with vanilla and placeholder fallbacks.
     /// Target: Caravan Mass Capacity InfoCard breakdown icons ([P], [A], [I]).
     /// </summary>
     [StaticConstructorOnStartup]
@@ -38,7 +38,7 @@ namespace OverHaulers
                 Texture2D tex = ContentFinder<Texture2D>.Get("UI/Icons/Prosthetic", false);
                 if (tex != null) return tex;
 
-                // 2. Try 1.6 / 1.5 vanilla medical prosthetic icon
+                // 2. Try vanilla medical prosthetic icon
                 tex = ContentFinder<Texture2D>.Get("UI/Icons/Medical/Prosthetics", false);
                 if (tex != null) return tex;
 
@@ -63,7 +63,7 @@ namespace OverHaulers
                 Texture2D tex = ContentFinder<Texture2D>.Get("UI/Icons/Athletics", false);
                 if (tex != null) return tex;
 
-                // 2. Try vanilla hostility flee boot icon (Works in both 1.5 and 1.6)
+                // 2. Try vanilla hostility flee boot icon
                 tex = ContentFinder<Texture2D>.Get("UI/Icons/HostilityResponse/Flee", false);
                 if (tex != null) return tex;
             }

@@ -5,6 +5,7 @@
   <!-- [TOOL-00] DEVELOPER DIALOG SHELL & NAVIGATION                             -->
   <!-- ========================================================================= -->
   <OverHaulers_ToolingDialog_WindowTitle>Developer Tools</OverHaulers_ToolingDialog_WindowTitle>
+  <OverHaulers_ToolingDialog_MainMenuNotice>Other mods can affect Self-Check and Test Bench, particularly at the main menu.&#10;&#10;Self-Check: Investigate failures in the log and retry in a loaded game.&#10;&#10;Test Bench: If a simulation fails, check the log and reset the sandbox before continuing.</OverHaulers_ToolingDialog_MainMenuNotice>
   <OverHaulers_ToolingDialog_Tab_TestBench>1. Test Bench</OverHaulers_ToolingDialog_Tab_TestBench>
   <OverHaulers_ToolingDialog_Tab_Benchmark>2. Benchmarks &amp; Self-Check</OverHaulers_ToolingDialog_Tab_Benchmark>
   <OverHaulers_ToolingDialog_Tab_Telemetry>3. Telemetry &amp; Metrics</OverHaulers_ToolingDialog_Tab_Telemetry>

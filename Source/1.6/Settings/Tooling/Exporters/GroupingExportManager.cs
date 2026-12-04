@@ -33,6 +33,10 @@ namespace OverHaulers
         /// <param name="format">The format of the export file (text or XML).</param>
         /// <param name="subject">The specific subject for which the export is generated, if applicable.</param>
         /// <returns>The full path to the export file that was written.</returns>
+        /// <remarks>
+        /// Each model identifies its evaluated subject and source. Bodies without a matching loaded pawn race
+        /// retain topology details but have no diagnostic model.
+        /// </remarks>
         public static string ExportGroupingData(
             Settings settings, 
             ExportScope scope, 
@@ -167,7 +171,17 @@ namespace OverHaulers
 
                 // Section 2.B: Simulated Model Population (Isolated from Active UI Session)
                 TestSubjectEntry evalSubject = ResolveEvaluationSubject(scope, subject, body, allPawnThings);
-                MassCapacityModel massModel = ResolveAndPopulateDiagnosticModel(evalSubject, out float cleanBaseline);
+                if (evalSubject == null)
+                {
+                    builder.AppendLine("DIAGNOSTIC MODEL UNAVAILABLE: No matching pawn race was found among loaded pawn definitions.");
+                    builder.AppendLine();
+                    AppendTopologicalAnomaliesText(builder, tmpl, null);
+                    continue;
+                }
+                MassCapacityModel massModel = ResolveAndPopulateDiagnosticModel(
+                    evalSubject, out float cleanBaseline, out bool usesActiveHarness);
+                builder.AppendLine($"EVALUATED SUBJECT: {evalSubject.Label} | Race: {evalSubject.RaceDef?.defName ?? "None"} | Model source: {(usesActiveHarness ? "Active Test Bench" : "Isolated harness")}");
+                builder.AppendLine();
 
                 // 1. Caravan Mass Capacity Progression Readout
                 float finalMass = massModel.FinalCapacity;
@@ -222,22 +236,7 @@ namespace OverHaulers
 
                 builder.AppendLine();
 
-                // Section 2.C: Automated Anomaly Scanner
-                builder.AppendLine("TOPOLOGICAL ANOMALY AUDIT:");
-                List<string> anomalies = DetectTopologicalAnomalies(tmpl, massModel);
-                if (anomalies.Count == 0)
-                {
-                    builder.AppendLine("  ✓ [CLEAN] No structural anomalies or orphaned weight branches detected.");
-                }
-                else
-                {
-                    for (int a = 0; a < anomalies.Count; a++)
-                    {
-                        builder.AppendLine($"  ⚠ [ANOMALY] {anomalies[a]}");
-                    }
-                }
-
-                builder.AppendLine();
+                AppendTopologicalAnomaliesText(builder, tmpl, massModel);
             }
         }
 
@@ -289,8 +288,8 @@ namespace OverHaulers
                     out float normArm,
                     out float normLeg);
 
-                builder.AppendLine($"    <BodyDef defName=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" corePart=\"{ExportUtilities.EscapeXml(tmpl.CorePart?.def?.defName ?? "None")}\" headPart=\"{ExportUtilities.EscapeXml(tmpl.HeadPart?.def?.defName ?? "None")}\">");
-                builder.AppendLine($"      <RegionalMassBudgets torsoPct=\"{normTorso:P3}\" armsPct=\"{normArm:P3}\" legsPct=\"{normLeg:P3}\" />");
+                builder.AppendLine(FormattableString.Invariant($"    <BodyDef defName=\"{ExportUtilities.EscapeXml(body.defName)}\" partCount=\"{tmpl.PartCount}\" corePart=\"{ExportUtilities.EscapeXml(tmpl.CorePart?.def?.defName ?? "None")}\" headPart=\"{ExportUtilities.EscapeXml(tmpl.HeadPart?.def?.defName ?? "None")}\">"));
+                builder.AppendLine(FormattableString.Invariant($"      <RegionalMassBudgets torsoPct=\"{normTorso:P3}\" armsPct=\"{normArm:P3}\" legsPct=\"{normLeg:P3}\" />"));
 
                 // Parallel Weight Vector Breakdown
                 builder.AppendLine("      <ParallelWeightBreakdown>");
@@ -302,25 +301,34 @@ namespace OverHaulers
                     int parentIdx = tmpl.ParentIndices[idx];
 
                     string weightModelAttr = tmpl.WeightModels[idx] == LimbWeightModel.NotApplicable ? "" : $" weightModel=\"{tmpl.WeightModels[idx]}\"";
-                    string rootAttr = tmpl.RootPartIndex[idx] >= 0 ? $" rootPartIndex=\"{tmpl.RootPartIndex[idx]}\" depth=\"{tmpl.Depth[idx]}\" siblingCount=\"{tmpl.SiblingCount[idx]}\"" : "";
+                    string rootAttr = tmpl.RootPartIndex[idx] >= 0 ? FormattableString.Invariant($" rootPartIndex=\"{tmpl.RootPartIndex[idx]}\" depth=\"{tmpl.Depth[idx]}\" siblingCount=\"{tmpl.SiblingCount[idx]}\"") : "";
                     string flagsAttr = (tmpl.IsOrgan[idx] ? " isOrgan=\"true\"" : "") + (tmpl.WasReclaimedAsAnchor[idx] ? " wasReclaimedAsAnchor=\"true\"" : "");
 
-                    builder.AppendLine($"        <Part index=\"{idx}\" label=\"{ExportUtilities.EscapeXml(part.LabelCap.ToString())}\" def=\"{ExportUtilities.EscapeXml(part.def.defName)}\" type=\"{type}\" weightCore=\"{tmpl.WeightCore[idx]:F3}\" weightManip=\"{tmpl.WeightManipulation[idx]:F3}\" weightMove=\"{tmpl.WeightMoving[idx]:F3}\" staticWeightPct=\"{(tmpl.StaticWeightFactors[idx] * 100f):F3}%\" parentIndex=\"{parentIdx}\" hitPoints=\"{tmpl.HitPoints[idx]}\" tags=\"{ExportUtilities.EscapeXml(tmpl.TagsDisplay[idx])}\" groups=\"{ExportUtilities.EscapeXml(tmpl.GroupsDisplay[idx])}\"{weightModelAttr}{rootAttr}{flagsAttr} />");
+                    builder.AppendLine(FormattableString.Invariant($"        <Part index=\"{idx}\" label=\"{ExportUtilities.EscapeXml(part.LabelCap.ToString())}\" def=\"{ExportUtilities.EscapeXml(part.def.defName)}\" type=\"{type}\" weightCore=\"{tmpl.WeightCore[idx]:F3}\" weightManip=\"{tmpl.WeightManipulation[idx]:F3}\" weightMove=\"{tmpl.WeightMoving[idx]:F3}\" staticWeightPct=\"{(tmpl.StaticWeightFactors[idx] * 100f):F3}%\" parentIndex=\"{parentIdx}\" hitPoints=\"{tmpl.HitPoints[idx]}\" tags=\"{ExportUtilities.EscapeXml(tmpl.TagsDisplay[idx])}\" groups=\"{ExportUtilities.EscapeXml(tmpl.GroupsDisplay[idx])}\"{weightModelAttr}{rootAttr}{flagsAttr} />"));
                 }
                 builder.AppendLine("      </ParallelWeightBreakdown>");
 
                 // Simulated Progression, Capacities & InfoCard View Model Tree
                 TestSubjectEntry evalSubject = ResolveEvaluationSubject(scope, subject, body, allPawnThings);
-                MassCapacityModel massModel = ResolveAndPopulateDiagnosticModel(evalSubject, out float cleanBaseline);
+                if (evalSubject == null)
+                {
+                    builder.AppendLine("      <DiagnosticModel status=\"Unavailable\" reason=\"NoMatchingPawnRace\" />");
+                    AppendTopologicalAnomaliesXml(builder, tmpl, null);
+                    builder.AppendLine("    </BodyDef>");
+                    continue;
+                }
+                MassCapacityModel massModel = ResolveAndPopulateDiagnosticModel(
+                    evalSubject, out float cleanBaseline, out bool usesActiveHarness);
+                builder.AppendLine($"      <DiagnosticSubject label=\"{ExportUtilities.EscapeXml(evalSubject.Label)}\" raceDef=\"{ExportUtilities.EscapeXml(evalSubject.RaceDef?.defName ?? "None")}\" source=\"{(usesActiveHarness ? "ActiveTestBench" : "IsolatedHarness")}\" />");
 
                 float finalMass = massModel.FinalCapacity;
                 builder.AppendLine($"      <CaravanMassProgression baselineKg=\"{cleanBaseline.ToString("R", CultureInfo.InvariantCulture)}\" solvedOffsetKg=\"{massModel.Offset.ToString("R", CultureInfo.InvariantCulture)}\" finalMassKg=\"{finalMass.ToString("R", CultureInfo.InvariantCulture)}\" totalMultiplier=\"{massModel.TotalMultiplier.ToString("R", CultureInfo.InvariantCulture)}\" />");
 
-                builder.AppendLine($"      <AthleticCapacities breathing=\"{massModel.CapacityLevels[0]:F2}\" bloodPumping=\"{massModel.CapacityLevels[1]:F2}\" moving=\"{massModel.CapacityLevels[2]:F2}\" manipulation=\"{massModel.CapacityLevels[3]:F2}\" />");
+                builder.AppendLine(FormattableString.Invariant($"      <AthleticCapacities breathing=\"{massModel.CapacityLevels[0]:F2}\" bloodPumping=\"{massModel.CapacityLevels[1]:F2}\" moving=\"{massModel.CapacityLevels[2]:F2}\" manipulation=\"{massModel.CapacityLevels[3]:F2}\" />"));
 
                 bool hasConsciousnessImpact = Math.Abs(massModel.ConsciousnessLevel - 1.0f) >= PawnDataRegistry.EfficiencyEpsilon;
                 int totalImpacts = massModel.Ailments.Count + (hasConsciousnessImpact ? 1 : 0);
-                builder.AppendLine($"      <AthleticImpacts count=\"{totalImpacts}\">");
+                builder.AppendLine(FormattableString.Invariant($"      <AthleticImpacts count=\"{totalImpacts}\">"));
                 if (hasConsciousnessImpact)
                 {
                     builder.AppendLine($"        <Impact label=\"Consciousness: {(massModel.ConsciousnessLevel * 100f):F0}%\" />");
@@ -341,15 +349,7 @@ namespace OverHaulers
                 }
                 builder.AppendLine("      </InfoCardViewModelTree>");
 
-                // Anomalies
-                List<string> anomalies = DetectTopologicalAnomalies(tmpl, massModel);
-                builder.AppendLine($"      <TopologicalAnomalies status=\"{(anomalies.Count == 0 ? "Clean" : "AnomaliesDetected")}\" count=\"{anomalies.Count}\">");
-                for (int a = 0; a < anomalies.Count; a++)
-                {
-                    builder.AppendLine($"        <Anomaly description=\"{ExportUtilities.EscapeXml(anomalies[a])}\" />");
-                }
-                builder.AppendLine("      </TopologicalAnomalies>");
-
+                AppendTopologicalAnomaliesXml(builder, tmpl, massModel);
                 builder.AppendLine("    </BodyDef>");
             }
 
@@ -368,17 +368,15 @@ namespace OverHaulers
         /// </summary>
         /// <param name="evalSubject">The test subject being evaluated.</param>
         /// <param name="cleanBaseline">The resolved clean baseline mass capacity for the subject.</param>
+        /// <param name="usesActiveHarness">True if the active Test Bench harness supplied the model.</param>
         /// <returns>The populated MassCapacityModel for the given test subject.</returns>
         private static MassCapacityModel ResolveAndPopulateDiagnosticModel(
             TestSubjectEntry evalSubject,
-            out float cleanBaseline)
+            out float cleanBaseline,
+            out bool usesActiveHarness)
         {
+            if (evalSubject == null) throw new ArgumentNullException(nameof(evalSubject));
             MassCapacityModel massModel = new MassCapacityModel();
-            if (evalSubject == null)
-            {
-                cleanBaseline = 0f;
-                return massModel;
-            }
 
             SandboxPawnHarness isolatedHarness = null;
             SandboxPawnHarness activeHarness;
@@ -388,7 +386,8 @@ namespace OverHaulers
                 // BREAKPOINT ANCHOR: Harness Isolation Guard
                 // If evaluating the currently selected test subject, use the active harness without mutating it.
                 // If evaluating an unselected census species, instantiate a temporary ephemeral harness to avoid wiping UI modifications.
-                if (evalSubject != null && evalSubject == TestBench.ActiveSubject && TestBench.Harness.IsValid)
+                usesActiveHarness = evalSubject == TestBench.ActiveSubject && TestBench.Harness.IsValid;
+                if (usesActiveHarness)
                 {
                     activeHarness = TestBench.Harness;
                 }
@@ -403,7 +402,11 @@ namespace OverHaulers
                 {
                     var source = activeHarness.CreateDataSource();
                     cleanBaseline = source.ResolveBaselineCapacity();
-                    ViewProjection.InspectAndProject(source, cleanBaseline, massModel);
+                    ViewProjection.InspectAndProjectWithStatus(source, cleanBaseline, massModel, out ProjectionStatus status);
+                    if (status == ProjectionStatus.Failed)
+                    {
+                        throw new InvalidOperationException("Failed to build the grouping export presentation model.");
+                    }
                 }
                 finally
                 {
@@ -417,6 +420,40 @@ namespace OverHaulers
         #endregion
 
         #region 6. TREE PARSING & ANOMALY SCANNER HELPERS
+
+        /// <summary>Appends topology findings and identifies when view-model checks could not run.</summary>
+        private static void AppendTopologicalAnomaliesText(
+            StringBuilder builder, SpeciesTopologyTemplate template, MassCapacityModel model)
+        {
+            builder.AppendLine("TOPOLOGICAL ANOMALY AUDIT:");
+            List<string> anomalies = DetectTopologicalAnomalies(template, model);
+            if (anomalies.Count == 0)
+            {
+                builder.AppendLine(model == null
+                    ? "  [CLEAN] No structural anomalies detected; view-model nesting was not evaluated."
+                    : "  ✓ [CLEAN] No structural anomalies or orphaned weight branches detected.");
+            }
+            else
+            {
+                for (int a = 0; a < anomalies.Count; a++)
+                    builder.AppendLine($"  ⚠ [ANOMALY] {anomalies[a]}");
+                if (model == null)
+                    builder.AppendLine("  View-model nesting was not evaluated.");
+            }
+            builder.AppendLine();
+        }
+
+        /// <summary>Appends topology findings and records when the view model was unavailable.</summary>
+        private static void AppendTopologicalAnomaliesXml(
+            StringBuilder builder, SpeciesTopologyTemplate template, MassCapacityModel model)
+        {
+            List<string> anomalies = DetectTopologicalAnomalies(template, model);
+            string availability = model == null ? " viewModelChecked=\"false\"" : "";
+            builder.AppendLine(FormattableString.Invariant($"      <TopologicalAnomalies status=\"{(anomalies.Count == 0 ? "Clean" : "AnomaliesDetected")}\" count=\"{anomalies.Count}\"{availability}>"));
+            for (int a = 0; a < anomalies.Count; a++)
+                builder.AppendLine($"        <Anomaly description=\"{ExportUtilities.EscapeXml(anomalies[a])}\" />");
+            builder.AppendLine("      </TopologicalAnomalies>");
+        }
 
         /// <summary>
         /// Recursively exports the details of sub-parts of a body part into the provided StringBuilder, including their conditions, weights, and
@@ -541,7 +578,7 @@ namespace OverHaulers
                 builder.Append(" label=\"").Append(ExportUtilities.EscapeXml(node.Label)).Append('"');
                 builder.Append(" def=\"").Append(ExportUtilities.EscapeXml(defName)).Append('"');
                 builder.Append(" isOrgan=\"").Append(node.IsOrgan).Append('"');
-                builder.Append(" weightPct=\"").Append((node.ProportionalWeight * 100f).ToString("F3")).Append("%\"");
+                builder.Append(" weightPct=\"").Append((node.ProportionalWeight * 100f).ToString("F3", CultureInfo.InvariantCulture)).Append("%\"");
                 builder.Append(" totalOffsetKg=\"").Append(node.TotalOffset.ToString("R", CultureInfo.InvariantCulture)).Append('"');
 
                 if (node.HasProsthetic)

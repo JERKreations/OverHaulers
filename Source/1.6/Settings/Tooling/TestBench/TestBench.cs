@@ -161,11 +161,6 @@ namespace OverHaulers
             }
 
             cachedModel.ResetPool();
-            cachedModel.EvaluatedParts.Clear();
-            cachedModel.ClearAilments();
-            cachedModel.Offset = 0f;
-            cachedModel.FinalCapacity = 0f;
-            cachedModel.TotalMultiplier = 1f;
 
             cachedExplanation = string.Empty;
             cachedPrintableExplanation = string.Empty;
@@ -402,18 +397,7 @@ namespace OverHaulers
                     cachedPrintableExplanation = BuildPrintableExplanation(cachedExplanation, iconScale);
                     cachedPrintableIconScale = iconScale;
                     cachedTranslationEpoch = epoch;
-                    ImmediateDeathRisk = null;
-                    if (Harness.SandboxPawn?.health != null)
-                    {
-                        try
-                        {
-                            ImmediateDeathRisk = Harness.SandboxPawn.health.ShouldBeDead();
-                        }
-                        catch (Exception ex)
-                        {
-                            OHLog.Warn("TestBench.ImmediateDeathCheck", ex, "Could not evaluate the sandbox death predicate.");
-                        }
-                    }
+                    ImmediateDeathRisk = EvaluateImmediateDeathRisk(Harness.SandboxPawn);
                     isDirty = false;
                 }
             }
@@ -421,6 +405,22 @@ namespace OverHaulers
             {
                 cachedPrintableExplanation = BuildPrintableExplanation(cachedExplanation, iconScale);
                 cachedPrintableIconScale = iconScale;
+            }
+        }
+
+        /// <summary>Evaluates the current sandbox state, returning null when the check is unavailable.</summary>
+        internal static bool? EvaluateImmediateDeathRisk(Pawn pawn)
+        {
+            if (pawn?.health == null) return null;
+            try
+            {
+                using (HeadlessPawnShell.EnterSafetyFallbackScope())
+                    return pawn.health.ShouldBeDead();
+            }
+            catch (Exception ex)
+            {
+                OHLog.Warn("TestBench.ImmediateDeathCheck", ex, "Could not evaluate the sandbox death predicate.");
+                return null;
             }
         }
 
@@ -460,8 +460,13 @@ namespace OverHaulers
                 SandboxAnatomicalSource dataSource = Harness.CreateDataSource();
                 speciesBaseline = dataSource.ResolveBaselineCapacity();
 
-                MassCapacityEvaluationResult result = ViewProjection.InspectAndProject(
-                    dataSource, speciesBaseline, cachedModel, diagnosticPrecision: true);
+                MassCapacityEvaluationResult result = ViewProjection.InspectAndProjectWithStatus(
+                    dataSource, speciesBaseline, cachedModel, out ProjectionStatus status, diagnosticPrecision: true);
+
+                if (status == ProjectionStatus.Failed)
+                {
+                    throw new InvalidOperationException("Failed to build the Test Bench presentation model.");
+                }
 
                 lastCalculatedDelta = result.SolvedOffset;
                 lastCalculatedFinalMass = result.FinalCapacity;

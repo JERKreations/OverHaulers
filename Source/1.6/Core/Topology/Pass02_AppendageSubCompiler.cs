@@ -91,8 +91,8 @@ namespace OverHaulers
             // In vanilla and modded xenotypes, intermediate bones often lack tags while digits carry them.
             // Furthermore, quadrupeds with claws often have MovingPart legs parented to DualLimb/Manipulation claws.
             // 
-            // The bottom-up sweep propagates limb identity upward and merges multi-capability branches into DualLimb;
-            // the top-down sweep ensures all child segments inherit the unified limb classification.
+            // The bottom-up sweep propagates limb identity upward and merges multi-capability branches into DualLimb.
+            // Explicit part classifications remain authoritative in both sweeps.
             for (int d = partCount - 1; d >= 0; d--)
             {
                 int i = template.DepthSortedIndices[d];
@@ -112,6 +112,13 @@ namespace OverHaulers
                             break;
 
                         PartType currentParentType = resolvedTypes[parentIdx];
+                        var parentOverride = parentPart.def?.GetCachedModExtension();
+                        if (parentOverride != null && parentOverride.partType != PartType.None)
+                        {
+                            if (!IsLimbType(currentParentType)) break;
+                            parentIdx = parentIndicesArr[parentIdx];
+                            continue;
+                        }
 
                         if (currentParentType == PartType.None)
                         {
@@ -191,42 +198,16 @@ namespace OverHaulers
 
             #endregion
 
-            #region 1D. Root Counts & Primary Limb Capture
+            #region 1D. Core & Head Counts
 
-            // Tallies the number of genuine root parts: child segments attached to existing limbs are NEVER roots.
             for (int i = 0; i < partCount; i++)
             {
-                BodyPartRecord part = bodyDef.AllParts[i];
                 PartType type = resolvedTypes[i];
 
                 switch (type)
                 {
                     case PartType.CorePart: counts.CoreParts++; break;
                     case PartType.HeadPart: counts.HeadParts++; break;
-                    case PartType.DualLimb:
-                    case PartType.ManipulationPart:
-                    case PartType.MovingPart:
-                        int parentIdx = parentIndicesArr[i];
-                        bool isRoot = parentIdx == -1 || !IsLimbType(resolvedTypes[parentIdx]);
-                        if (isRoot)
-                        {
-                            if (type == PartType.DualLimb)
-                            {
-                                counts.DualLimbs++;
-                                if (template.PrimaryDualDef == null) template.PrimaryDualDef = part.def;
-                            }
-                            else if (type == PartType.ManipulationPart)
-                            {
-                                counts.ManipulationParts++;
-                                if (template.PrimaryManipulationDef == null) template.PrimaryManipulationDef = part.def;
-                            }
-                            else
-                            {
-                                counts.MovingParts++;
-                                if (template.PrimaryMovingDef == null) template.PrimaryMovingDef = part.def;
-                            }
-                        }
-                        break;
                 }
             }
 
@@ -234,11 +215,12 @@ namespace OverHaulers
 
             #endregion
 
-            #region 1E. Branch Depths & Sibling Mapping
+            #region 1E. Branch Roots, Channels & Sibling Mapping
 
             PartTopologyInfo[] tempPartTopologies = new PartTopologyInfo[partCount];
-            int manipRootCounter = 0;
-            int movingRootCounter = 0;
+            byte[] rootChannels = new byte[partCount];
+            const byte manipulationChannel = 1;
+            const byte movingChannel = 2;
 
             for (int d = 0; d < partCount; d++)
             {
@@ -258,7 +240,7 @@ namespace OverHaulers
                     MovingPairIndex = 0
                 };
 
-                // Track limb branch root index, chain depth, and channel pair indices
+                // Track the physical limb root independently of its segments' channel classifications.
                 if (IsLimbType(type))
                 {
                     bool continuesParentChain = parentIndex != -1 && IsLimbType(resolvedTypes[parentIndex]);
@@ -266,28 +248,71 @@ namespace OverHaulers
                     {
                         topologyInfo.RootPartIndex = tempPartTopologies[parentIndex].RootPartIndex;
                         topologyInfo.Depth = tempPartTopologies[parentIndex].Depth + 1;
-                        topologyInfo.ManipPairIndex = tempPartTopologies[parentIndex].ManipPairIndex;
-                        topologyInfo.MovingPairIndex = tempPartTopologies[parentIndex].MovingPairIndex;
                     }
                     else
                     {
                         topologyInfo.RootPartIndex = i;
-                        topologyInfo.Depth = 0;
-
-                        if (type == PartType.ManipulationPart || type == PartType.DualLimb)
-                        {
-                            topologyInfo.ManipPairIndex = manipRootCounter / 2;
-                            manipRootCounter++;
-                        }
-
-                        if (type == PartType.MovingPart || type == PartType.DualLimb)
-                        {
-                            topologyInfo.MovingPairIndex = movingRootCounter / 2;
-                            movingRootCounter++;
-                        }
                     }
+
+                    if (type == PartType.ManipulationPart || type == PartType.DualLimb)
+                        rootChannels[topologyInfo.RootPartIndex] |= manipulationChannel;
+                    if (type == PartType.MovingPart || type == PartType.DualLimb)
+                        rootChannels[topologyInfo.RootPartIndex] |= movingChannel;
                 }
                 tempPartTopologies[i] = topologyInfo;
+            }
+
+            for (int i = 0; i < partCount; i++)
+            {
+                byte channels = rootChannels[i];
+                if (channels == (manipulationChannel | movingChannel))
+                {
+                    counts.DualLimbs++;
+                    if (resolvedTypes[i] == PartType.DualLimb && template.PrimaryDualDef == null)
+                        template.PrimaryDualDef = bodyDef.AllParts[i].def;
+                }
+                else if (channels == manipulationChannel)
+                {
+                    counts.ManipulationParts++;
+                    if (template.PrimaryManipulationDef == null) template.PrimaryManipulationDef = bodyDef.AllParts[i].def;
+                }
+                else if (channels == movingChannel)
+                {
+                    counts.MovingParts++;
+                    if (template.PrimaryMovingDef == null) template.PrimaryMovingDef = bodyDef.AllParts[i].def;
+                }
+            }
+
+            for (int i = 0; i < partCount; i++)
+            {
+                if (resolvedTypes[i] == PartType.ManipulationPart && template.PrimaryManipulationDef == null)
+                    template.PrimaryManipulationDef = bodyDef.AllParts[i].def;
+                else if (resolvedTypes[i] == PartType.MovingPart && template.PrimaryMovingDef == null)
+                    template.PrimaryMovingDef = bodyDef.AllParts[i].def;
+                else if (resolvedTypes[i] == PartType.DualLimb && template.PrimaryDualDef == null)
+                    template.PrimaryDualDef = bodyDef.AllParts[i].def;
+            }
+
+            int manipRootCounter = 0;
+            int movingRootCounter = 0;
+            for (int d = 0; d < partCount; d++)
+            {
+                int i = template.DepthSortedIndices[d];
+                ref PartTopologyInfo topology = ref tempPartTopologies[i];
+                if (!IsLimbType(topology.Type)) continue;
+
+                if (topology.RootPartIndex == i)
+                {
+                    if ((rootChannels[i] & manipulationChannel) != 0)
+                        topology.ManipPairIndex = manipRootCounter++ / 2;
+                    if ((rootChannels[i] & movingChannel) != 0)
+                        topology.MovingPairIndex = movingRootCounter++ / 2;
+                }
+                else
+                {
+                    topology.ManipPairIndex = tempPartTopologies[topology.ParentIndex].ManipPairIndex;
+                    topology.MovingPairIndex = tempPartTopologies[topology.ParentIndex].MovingPairIndex;
+                }
             }
 
             // Computes direct-parent child counts for limb chains so forked digits divide siblings correctly

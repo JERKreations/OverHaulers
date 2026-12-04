@@ -6,6 +6,7 @@
   <!-- ========================================================================= -->
   <OverHaulers_SettingsCategory>Over Haulers</OverHaulers_SettingsCategory>
   <OverHaulers_ResetDefaults>Reset All Settings</OverHaulers_ResetDefaults>
+  <OverHaulers_Settings_NewerSchemaProtected>Settings were created by a newer version. Changes apply only for this session; Over Haulers will not overwrite the original file.</OverHaulers_Settings_NewerSchemaProtected>
   <OverHaulers_Reset>Reset</OverHaulers_Reset>
   <OverHaulers_None>None</OverHaulers_None>
 

@@ -76,7 +76,8 @@ namespace OverHaulers
 
                 if (r.Failed)
                 {
-                    cells[2] = cells[3] = cells[4] = cells[5] = "-";
+                    cells[2] = SettingsViewUtilities.CachedText("OverHaulers_Benchmark_RowFailed");
+                    cells[3] = cells[4] = cells[5] = "-";
                 }
                 else
                 {
@@ -247,9 +248,9 @@ namespace OverHaulers
 
                 if (SettingsViewUtilities.DrawButton(exportRect, exportLabel))
                 {
-                    string path = BenchmarkRunner.ExportReport();
-                    Messages.Message("OverHaulers_TestBench_ExportedMessage".Translate(path).ToString(), MessageTypeDefOf.PositiveEvent, false);
+                    ExportBenchmarkReport();
                 }
+
             }
             finally
             {
@@ -287,6 +288,22 @@ namespace OverHaulers
             }
 
             return localY + 6f;
+        }
+
+        /// <summary>Exports the benchmark report and surfaces write failures to the user.</summary>
+        private static void ExportBenchmarkReport()
+        {
+            string path;
+            try
+            {
+                path = BenchmarkRunner.ExportReport();
+            }
+            catch (Exception ex)
+            {
+                OHLog.Warn("Benchmark.ExportReport", ex, "Failed to export benchmark report.");
+                path = null;
+            }
+            NotifyExportResult(path);
         }
 
         /// <summary>

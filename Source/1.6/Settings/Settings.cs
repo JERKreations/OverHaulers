@@ -56,6 +56,7 @@ namespace OverHaulers
         public SettingsTab activeTab = SettingsTab.Tuning;
 
         private PendingSchemaNotice pendingSchemaNotice;
+        private bool isSettingsWriteProtected;
 
         #endregion
 

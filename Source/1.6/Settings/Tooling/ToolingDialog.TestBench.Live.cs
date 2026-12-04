@@ -63,7 +63,8 @@ namespace OverHaulers
                 return;
             }
 
-            string text = BuildLiveChangeReviewText(plan);
+            bool? deathRisk = TestBench.EvaluateImmediateDeathRisk(harness.SandboxPawn);
+            string text = BuildLiveChangeReviewText(plan, deathRisk);
             Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(
                 text,
                 () => ApplyReviewedLiveChanges(harness, plan),
@@ -79,8 +80,9 @@ namespace OverHaulers
         /// Builds the textual representation of the live change review.
         /// </summary>
         /// <param name="plan">The medical live change plan containing the changes to review.</param>
+        /// <param name="deathRisk">The current sandbox death predicate, or null if unavailable.</param>
         /// <returns>A formatted string representing the review of live changes.</returns>
-        private static string BuildLiveChangeReviewText(MedicalLiveChangePlan plan)
+        private static string BuildLiveChangeReviewText(MedicalLiveChangePlan plan, bool? deathRisk)
         {
             var builder = new StringBuilder(512);
             builder.AppendLine("OverHaulers_LiveChange_ReviewHeader".Translate(
@@ -88,6 +90,30 @@ namespace OverHaulers
                 plan.ReadyCount).ToString());
             builder.AppendLine();
 
+            string deathRiskKey = !deathRisk.HasValue
+                ? "OverHaulers_LiveChange_DeathCheckUnavailable"
+                : deathRisk.Value
+                    ? "OverHaulers_LiveChange_DeathCheckLethal"
+                    : "OverHaulers_LiveChange_DeathCheckNotLethal";
+            builder.AppendLine(SettingsViewUtilities.CachedText(deathRiskKey));
+            builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_DeathCheckCaveat"));
+            builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_BypassWarning"));
+            bool hasDirectRestoration = false;
+            bool hasDirectRemoval = false;
+            for (int i = 0; i < plan.Changes.Count; i++)
+            {
+                MedicalLiveChange change = plan.Changes[i];
+                if (change.Status != MedicalLiveChangeStatus.Ready) continue;
+                hasDirectRestoration |= change.Intent.Kind == MedicalLiveChangeKind.RestoreNaturalBranchDirectly;
+                hasDirectRemoval |= change.Intent.Kind == MedicalLiveChangeKind.RemoveBodyPart &&
+                    change.Intent.Recipe == null;
+            }
+            if (hasDirectRestoration)
+                builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_DirectRestorationWarning"));
+            if (hasDirectRemoval)
+                builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_DirectRemovalWarning"));
+            builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_SandboxResetWarning"));
+            builder.AppendLine();
             for (int i = 0; i < plan.Changes.Count; i++)
             {
                 MedicalLiveChange change = plan.Changes[i];
@@ -106,9 +132,6 @@ namespace OverHaulers
                         partLabel,
                         reason).ToString());
             }
-
-            builder.AppendLine();
-            builder.AppendLine(SettingsViewUtilities.CachedText("OverHaulers_LiveChange_BypassWarning"));
             return builder.ToString();
         }
 
@@ -128,9 +151,17 @@ namespace OverHaulers
             try
             {
                 MedicalLiveExecutionResult result = MedicalLiveOutcomeExecutor.Execute(harness, plan);
-                if (result.AppliedCount > 0)
+                if (result.MayHavePartiallyAppliedChanges)
                 {
-                    TestBench.MarkDirty();
+                    Messages.Message(
+                        "OverHaulers_LiveChange_PartialFailure".Translate(
+                            result.AppliedCount,
+                            result.FailedChanges.Count).ToString(),
+                        MessageTypeDefOf.CautionInput,
+                        false);
+                }
+                else if (result.AppliedCount > 0)
+                {
                     Messages.Message(
                         "OverHaulers_LiveChange_AppliedMessage".Translate(
                             result.AppliedCount,
@@ -155,7 +186,7 @@ namespace OverHaulers
                     ex,
                     "Could not apply reviewed live Test Bench changes.");
                 Messages.Message(
-                    SettingsViewUtilities.CachedText("OverHaulers_LiveChange_Error"),
+                    SettingsViewUtilities.CachedText("OverHaulers_LiveChange_ErrorPossiblyPartial"),
                     MessageTypeDefOf.NegativeEvent,
                     false);
             }

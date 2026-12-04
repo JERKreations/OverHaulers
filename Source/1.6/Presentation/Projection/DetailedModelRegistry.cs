@@ -134,10 +134,10 @@ namespace OverHaulers
 
             int pawnId = pawn.thingIDNumber;
 
-            // Re-entrancy guard: return active model if recursive stat query occurs
+            // Re-entrancy guard: do not expose a model while it is being rebuilt.
             if (currentEvaluatingPawnId == pawnId)
             {
-                return presentationLookup.TryGetValue(pawnId, out PresentationCacheEntry reentrantEntry)
+                return presentationLookup.TryGetValue(pawnId, out PresentationCacheEntry reentrantEntry) && reentrantEntry.IsValid
                     ? reentrantEntry.Model
                     : null;
             }
@@ -181,21 +181,22 @@ namespace OverHaulers
             try
             {
                 currentEvaluatingPawnId = pawnId;
+                entry.IsValid = false;
 
-                MassCapacityEvaluationResult result = ViewProjection.InspectAndProjectForPawn(pawn, baselineCapacity, entry.Model);
+                MassCapacityEvaluationResult result = ViewProjection.InspectAndProjectForPawnWithStatus(
+                    pawn, baselineCapacity, entry.Model, out ProjectionStatus status);
 
-                if (result.BiologicalBaseline <= 0f && entry.Model.EvaluatedParts.Count == 0)
+                if (status != ProjectionStatus.Complete)
                 {
-                    entry.IsValid = false;
                     return null;
                 }
 
                 entry.SolvedOffset = result.SolvedOffset;
                 entry.BaselineCapacity = result.BiologicalBaseline;
-                entry.IsValid = true;
 
                 // Synchronize fresh solve back into both main-thread Core cache and background snapshot table
                 entry.CoreStateVersion = PawnDataRegistry.PublishEvaluation(pawnId, in result, currentTick);
+                entry.IsValid = true;
 
                 return entry.Model;
             }

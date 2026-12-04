@@ -4,7 +4,6 @@
     <TargetFramework>net472</TargetFramework>
     <LangVersion>7.3</LangVersion>
     <VersionFolder>1.6</VersionFolder>
-    <DefineConstants>$(DefineConstants);RW_1_6</DefineConstants>
     <OutputPath>$(RepoRoot)1.6\Assemblies\</OutputPath>
   </PropertyGroup>
 

@@ -42,11 +42,18 @@ namespace OverHaulers
         #region 2. SETTINGS LIFECYCLE & WINDOW DRAWING
 
         /// <summary>
-        /// Writes the current settings to persistent storage and marks runtime caches stale.
+        /// Applies current settings and marks runtime caches stale, preserving newer-schema files on disk.
         /// </summary>
         public override void WriteSettings()
         {
-            base.WriteSettings();
+            if (settings != null && settings.IsSettingsWriteProtected)
+            {
+                OHLog.Event("OverHaulers_Event_Settings_WriteProtected");
+            }
+            else
+            {
+                base.WriteSettings();
+            }
             
             LifecycleHooks.RaiseRuntimeResetting();
             settings?.PushConfigurationToCore();
@@ -81,6 +88,11 @@ namespace OverHaulers
                 IntegrationPipeline.RebindPresentation(settings.selectedPresentationKey);
             }
             currentY += 34f;
+
+            if (settings != null && settings.IsSettingsWriteProtected)
+            {
+                currentY = SettingsViewUtilities.DrawSettingsWriteProtectionNotice(outRect, currentY);
+            }
 
             // 2. Persistent Horizontal Tab Navigation Strip
             Rect tabStripRect = new Rect(0f, currentY, outRect.width, 28f);

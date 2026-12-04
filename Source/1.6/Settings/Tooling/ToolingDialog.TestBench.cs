@@ -289,10 +289,10 @@ namespace OverHaulers
         /// <param name="path">The file path of the exported result.</param>
         private static void NotifyExportResult(string path)
         {
-            if (!string.IsNullOrEmpty(path))
-            {
-                Messages.Message("OverHaulers_TestBench_ExportedMessage".Translate(path).ToString(), MessageTypeDefOf.PositiveEvent, false);
-            }
+            if (string.IsNullOrEmpty(path))
+                Messages.Message("OverHaulers_Message_DiagnosticExportFailed".Translate().ToString(), MessageTypeDefOf.NegativeEvent, false);
+            else
+                Messages.Message("OverHaulers_Message_DiagnosticExported".Translate(path).ToString(), MessageTypeDefOf.PositiveEvent, false);
         }
 
         #endregion
@@ -894,6 +894,9 @@ namespace OverHaulers
             if (groupNode == null) return currentY;
 
             string searchFilter = sandboxSearchText.Trim().ToLowerInvariant();
+            if (groupNode.Record != null)
+                return DrawPassivePartNodeRecursive(viewRect, currentY, groupNode, 0, harness, searchFilter, settings);
+
             bool isSearching = !string.IsNullOrEmpty(searchFilter);
 
             if (isSearching && !GroupMatchesFilter(groupNode, searchFilter))
@@ -1008,29 +1011,13 @@ namespace OverHaulers
                     Rect buttonRect = new Rect(rowRect.xMax - operationSize.x - 2f, rowRect.y, operationSize.x, operationSize.y);
 
                     bool isVirtualAnchor = node.Record != null && node.Record.coverageAbs <= 0f && node.Record != node.Record.body?.corePart;
-                    bool hasAnchorModifications = isVirtualAnchor && (
-                        harness.ReplacementDeltas.ContainsKey(node.Record) ||
-                        harness.ImplantDeltas.ContainsKey(node.Record) ||
-                        harness.DamageDeltas.ContainsKey(node.Record) ||
-                        harness.PartStateDeltas.ContainsKey(node.Record));
-                    bool hasOperations = isVirtualAnchor &&
-                        (hasAnchorModifications || MedicalCatalog.HasAnyOperationsForPawnPart(harness.SandboxPawn, node.Record));
-
                     string fullPartLabel = BuildPassiveNodeDisplayString(node, harness, isVirtualAnchor, settings, out Color statusColor);
 
                     GUI.color = statusColor;
                     Widgets.Label(labelRect, fullPartLabel);
                     GUI.color = origColor;
 
-                    // Interactive Button for operable parts; Disabled Muted Button for Virtual Anchors
-                    if (isVirtualAnchor && !hasOperations)
-                    {
-                        GUI.enabled = false;
-                        Widgets.ButtonText(buttonRect, "—");
-                        GUI.enabled = prevEnabled;
-                        TooltipHandler.TipRegion(buttonRect, "OverHaulers_VirtualAnchor_Tooltip".Translate().ToString());
-                    }
-                    else if (node.Record != null && SettingsViewUtilities.DrawButton(buttonRect, operationLabel))
+                    if (node.Record != null && SettingsViewUtilities.DrawButton(buttonRect, operationLabel))
                     {
                         OpenPartSimulationMenu(node.Record, harness);
                     }
@@ -1480,34 +1467,24 @@ namespace OverHaulers
                     options.Add(opt);
                 }
 
-                // 4. Native Worker-Backed Part Removal / Natural Restoration
-                IReadOnlyList<MedicalProcedureTarget> procedureTargets = MedicalCatalog.GetNativeProcedureTargets(pawn);
-                for (int i = 0; i < procedureTargets.Count; i++)
-                {
-                    MedicalProcedureTarget target = procedureTargets[i];
-                    if (target.Part != targetPart || target.UnavailableReason != null) continue;
+                // 4. Direct part-state actions, independent of surgery recipes.
+                string removeLabel = "OverHaulers_Op_RemovePartDirectly".Translate().ToString();
+                bool canRemove = SandboxPawnHarness.CanRemoveNaturalBranch(pawn, targetPart);
+                FloatMenuOption directRemoval = new FloatMenuOption(
+                    canRemove ? removeLabel : "OverHaulers_Op_RemovalUnavailable".Translate(removeLabel).ToString(),
+                    canRemove ? (Action)(() => SimulateDirectPartStateChange(harness, targetPart, removeLabel, true)) : null);
+                directRemoval.Disabled = !canRemove;
+                directRemoval.tooltip = new TipSignal("OverHaulers_Op_RemovePartDirectly_Tooltip".Translate());
+                options.Add(directRemoval);
 
-                    if (target.Recipe?.Worker is Recipe_RemoveBodyPart)
-                    {
-                        RecipeDef recipe = target.Recipe;
-                        string label = "OverHaulers_Op_RemovePart".Translate(target.Label).ToString();
-                        options.Add(new FloatMenuOption(label, () =>
-                        {
-                            harness.SimulateRecipePartRemoval(targetPart, recipe, target.Label);
-                            TestBench.MarkDirty();
-                        }));
-                    }
-                    else if (target.Recipe?.Worker is Recipe_InstallNaturalBodyPart)
-                    {
-                        RecipeDef recipe = target.Recipe;
-                        string label = "OverHaulers_Op_RestoreNaturalPart".Translate(target.Label).ToString();
-                        options.Add(new FloatMenuOption(label, () =>
-                        {
-                            harness.SimulateRecipeNaturalRestoration(targetPart, recipe, target.Label);
-                            TestBench.MarkDirty();
-                        }));
-                    }
-                }
+                string directLabel = "OverHaulers_Op_RestoreNaturalBranchDirectly".Translate().ToString();
+                bool canRestore = SandboxPawnHarness.CanRestoreNaturalBranch(pawn, targetPart);
+                FloatMenuOption directRestore = new FloatMenuOption(
+                    directLabel,
+                    canRestore ? (Action)(() => SimulateDirectPartStateChange(harness, targetPart, directLabel, false)) : null);
+                directRestore.Disabled = !canRestore;
+                directRestore.tooltip = new TipSignal("OverHaulers_Op_RestoreNaturalBranchDirectly_Tooltip".Translate());
+                options.Add(directRestore);
 
                 // 5. Revert to Authentic Live / Baseline State
                 if (harness.ReplacementDeltas.ContainsKey(targetPart) ||
@@ -1526,6 +1503,31 @@ namespace OverHaulers
             }
 
             Find.WindowStack.Add(new FloatMenu(options));
+        }
+
+        /// <summary>Applies a direct sandbox part-state action and reports partial failures.</summary>
+        private static void SimulateDirectPartStateChange(
+            SandboxPawnHarness harness, BodyPartRecord part, string label, bool remove)
+        {
+            try
+            {
+                if (remove)
+                    harness.SimulateDirectPartRemoval(part, label);
+                else
+                    harness.SimulateDirectNaturalRestoration(part, label);
+            }
+            catch (Exception ex)
+            {
+                OHLog.Warn("TestBench.DirectPartState", ex, "Could not change the sandbox body-part branch.");
+                Messages.Message(
+                    SettingsViewUtilities.CachedText("OverHaulers_Sandbox_PartState_Error"),
+                    MessageTypeDefOf.CautionInput,
+                    false);
+            }
+            finally
+            {
+                TestBench.MarkDirty();
+            }
         }
 
         /// <summary>

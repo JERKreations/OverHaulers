@@ -161,6 +161,16 @@ namespace OverHaulers
         /// <param name="s">The telemetry snapshot containing all aggregated performance metrics for the reporting interval.</param>
         public static void DispatchCumulativeReport(in TelemetrySnapshot s)
         {
+            DispatchCumulativeReportCore(in s, 0, 0, 0, false);
+        }
+
+        internal static void DispatchCumulativeReportWithNativeStats(in TelemetrySnapshot s, int nativeHits, int nativeFallbacks, int nativeIneligible)
+        {
+            DispatchCumulativeReportCore(in s, nativeHits, nativeFallbacks, nativeIneligible, true);
+        }
+
+        private static void DispatchCumulativeReportCore(in TelemetrySnapshot s, int nativeHits, int nativeFallbacks, int nativeIneligible, bool hasNativeStats)
+        {
             lock (bufferLock)
             {
                 pooledReportBuilder.Clear();
@@ -202,6 +212,14 @@ namespace OverHaulers
                                 s.Misses
                             ).ToString());
                         }
+                    }
+
+                    if (hasNativeStats && (isLogQueryMetricsActive || isLogCacheMetricsActive))
+                    {
+                        pooledReportBuilder.AppendLine();
+                        pooledReportBuilder.Append("OverHaulers_Log_PerformanceReport_NativeStatBackground".Translate(
+                            nativeHits, nativeFallbacks, nativeIneligible
+                        ).ToString());
                     }
 
                     // 3. Presentation UI Model Cache

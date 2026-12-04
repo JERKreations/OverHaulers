@@ -30,7 +30,7 @@ namespace OverHaulers
         public float Efficiency;
     }
 
-    /// <summary>Tracks a native worker-backed body-part state change in the sandbox.</summary>
+    /// <summary>Tracks a body-part removal or restoration, optionally backed by a recipe.</summary>
     public sealed class SimulatedPartStateChange
     {
         public readonly BodyPartRecord Part;
@@ -42,7 +42,7 @@ namespace OverHaulers
         /// Initializes a new instance of the <see cref="SimulatedPartStateChange"/> class.
         /// </summary>
         /// <param name="part">The body part affected by the state change.</param>
-        /// <param name="recipe">The RecipeDef representing the procedure applied.</param>
+        /// <param name="recipe">The procedure applied, or null for a direct action.</param>
         /// <param name="displayLabel">The display label for the operation.</param>
         /// <param name="isRemoval">Indicates if the operation is a removal.</param>
         public SimulatedPartStateChange(
@@ -151,7 +151,7 @@ namespace OverHaulers
         public readonly Dictionary<BodyPartRecord, List<SimulatedModification>> ImplantDeltas =
             new Dictionary<BodyPartRecord, List<SimulatedModification>>();
 
-        /// <summary>Worker-backed removals/restorations indexed by target body part.</summary>
+        /// <summary>Removals and restorations indexed by target body part.</summary>
         public readonly Dictionary<BodyPartRecord, SimulatedPartStateChange> PartStateDeltas =
             new Dictionary<BodyPartRecord, SimulatedPartStateChange>();
 
@@ -260,21 +260,38 @@ namespace OverHaulers
         /// <param name="label">The display label for the removal operation.</param>
         public void SimulateRecipePartRemoval(BodyPartRecord part, RecipeDef recipe, string label)
         {
-            if (headlessPawn?.health?.hediffSet == null || part == null || !(recipe?.Worker is Recipe_RemoveBodyPart))
+            if (!CanRemoveNaturalBranch(headlessPawn, part) || !(recipe?.Worker is Recipe_RemoveBodyPart))
                 throw new InvalidOperationException("A supported body-part removal recipe and target are required.");
 
+            SimulatePartStateRemoval(part, recipe, label);
+        }
+
+        /// <summary>Simulates a direct removal of an available body-part branch.</summary>
+        public void SimulateDirectPartRemoval(BodyPartRecord part, string label)
+        {
+            if (!CanRemoveNaturalBranch(headlessPawn, part))
+                throw new InvalidOperationException("The selected body-part branch cannot be removed.");
+
+            SimulatePartStateRemoval(part, null, label);
+        }
+
+        /// <summary>Applies the shared sandbox outcome for recipe-backed and direct removals.</summary>
+        private void SimulatePartStateRemoval(BodyPartRecord part, RecipeDef recipe, string label)
+        {
             using (EnterSafetyFallbackScope())
             {
-                CleanDeltasRecursive(part);
-                headlessPawn.health.RestorePart(part, null, checkStateChange: false);
-                Hediff missing = HediffMaker.MakeHediff(HediffDefOf.MissingBodyPart, headlessPawn, part);
-                if (missing == null)
-                    throw new InvalidOperationException("Could not create the sandbox missing-part state.");
-                headlessPawn.health.AddHediff(missing, part);
-                PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, true);
-                PruneRemovedConditions();
-                DirtyHealthCache();
                 BumpLiveIntentGeneration();
+                try
+                {
+                    CleanDeltasRecursive(part);
+                    ApplySandboxMissingPart(part);
+                    PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, true);
+                    PruneRemovedConditions();
+                }
+                finally
+                {
+                    DirtyHealthCache();
+                }
             }
         }
 
@@ -290,15 +307,66 @@ namespace OverHaulers
                 !(recipe?.Worker is Recipe_InstallNaturalBodyPart))
                 throw new InvalidOperationException("A supported natural-part restoration recipe and target are required.");
 
+            SimulateNaturalRestoration(part, recipe, label);
+        }
+
+        /// <summary>
+        /// Simulates a direct restoration without a surgery recipe, including the selected part's descendants.
+        /// </summary>
+        /// <param name="part">The body part whose branch will be restored.</param>
+        /// <param name="label">The display label for the direct restoration.</param>
+        public void SimulateDirectNaturalRestoration(BodyPartRecord part, string label)
+        {
+            if (!CanRestoreNaturalBranch(headlessPawn, part))
+                throw new InvalidOperationException("The natural branch cannot be restored under a missing or artificial ancestor.");
+
+            SimulateNaturalRestoration(part, null, label);
+        }
+
+        /// <summary>Checks body ownership and prevents restoration under missing or artificial ancestors.</summary>
+        internal static bool CanRestoreNaturalBranch(Pawn pawn, BodyPartRecord part)
+        {
+            List<BodyPartRecord> parts = pawn?.RaceProps?.body?.AllParts;
+            HediffSet hediffs = pawn?.health?.hediffSet;
+            if (parts == null || part == null || !parts.Contains(part) || hediffs == null) return false;
+
+            for (BodyPartRecord ancestor = part.parent; ancestor != null; ancestor = ancestor.parent)
+            {
+                if (hediffs.PartIsMissing(ancestor) || hediffs.HasDirectlyAddedPartFor(ancestor)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Checks body ownership and current or pending branch availability for removal.</summary>
+        internal static bool CanRemoveNaturalBranch(Pawn pawn, BodyPartRecord part, bool allowPendingRestoration = false)
+        {
+            BodyDef body = pawn?.RaceProps?.body;
+            if (body?.AllParts == null || part == null || !body.AllParts.Contains(part) ||
+                pawn.health?.hediffSet == null)
+                return false;
+
+            return allowPendingRestoration ||
+                (CanRestoreNaturalBranch(pawn, part) && !pawn.health.hediffSet.PartIsMissing(part));
+        }
+
+        /// <summary>Applies the shared sandbox outcome for recipe-backed and direct restorations.</summary>
+        private void SimulateNaturalRestoration(BodyPartRecord part, RecipeDef recipe, string label)
+        {
             using (EnterSafetyFallbackScope())
             {
-                ClearSimulatedDamage(part);
-                CleanDeltasRecursive(part);
-                headlessPawn.health.RestorePart(part, null, checkStateChange: false);
-                PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, false);
-                PruneRemovedConditions();
-                DirtyHealthCache();
                 BumpLiveIntentGeneration();
+                try
+                {
+                    ClearSimulatedDamage(part);
+                    CleanDeltasRecursive(part);
+                    headlessPawn.health.RestorePart(part, null, checkStateChange: false);
+                    PartStateDeltas[part] = new SimulatedPartStateChange(part, recipe, label, false);
+                    PruneRemovedConditions();
+                }
+                finally
+                {
+                    DirtyHealthCache();
+                }
             }
         }
 
@@ -709,7 +777,8 @@ namespace OverHaulers
         {
             if (part == null) return defaultRatedEfficiency;
 
-            if ((ReplacementDeltas.ContainsKey(part) || DamageDeltas.ContainsKey(part)) &&
+            if ((ReplacementDeltas.ContainsKey(part) || DamageDeltas.ContainsKey(part) ||
+                HasPendingNaturalRestorationAtOrAbove(part)) &&
                 headlessPawn?.health?.hediffSet != null)
             {
                 float currentEfficiency = PawnCapacityUtility.CalculatePartEfficiency(
